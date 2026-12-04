@@ -641,3 +641,72 @@ body:has(.modal-backdrop.open) .scroll-dock { opacity: 0; pointer-events: none; 
   .modal-backdrop { padding: 8px; align-items: flex-end; }
   .modal-box { max-height: 90dvh; border-radius: 20px 20px 14px 14px; }
 }
+
+/* =========================================================================
+   AI Calorie Tracker, Macro Bars & Smart Meal Plans
+   ========================================================================= */
+.cal-date-nav {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.cal-date-input {
+  width: auto !important; padding: 5px 9px !important; font-size: 0.82rem !important;
+}
+.cal-progress-box {
+  background: var(--surface-muted); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 13px 14px; margin-bottom: 14px;
+}
+.macro-bars-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px; margin-top: 12px;
+}
+.macro-box {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; padding: 8px 10px;
+}
+.macro-box-top {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 0.77rem; font-weight: 700; margin-bottom: 5px;
+}
+.macro-fill-protein { background: linear-gradient(90deg, #6ec4a8, #45a98b); }
+.macro-fill-carbs { background: linear-gradient(90deg, #89b4d4, #5c93bc); }
+.macro-fill-fat { background: linear-gradient(90deg, #dfbe8f, #c89f63); }
+.macro-fill-fiber { background: linear-gradient(90deg, #a7d49b, #7ab36c); }
+.progress-fill.over-limit { background: linear-gradient(90deg, #e27878, #c85252) !important; }
+
+.ai-food-composer {
+  background: var(--surface-muted); border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm); padding: 13px 14px; margin-bottom: 10px;
+}
+.food-img-preview-wrap {
+  display: flex; align-items: center; gap: 12px; padding: 8px 10px;
+  border-radius: 10px; background: var(--surface); border: 1px solid var(--border-strong);
+  margin-bottom: 10px; flex-wrap: wrap;
+}
+.food-img-preview-wrap img {
+  width: 68px; height: 68px; object-fit: cover; border-radius: 9px; flex-shrink: 0;
+}
+.food-log-row {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  padding: 11px 13px; border-radius: var(--radius-sm); background: var(--surface-muted);
+  border: 1px solid var(--border);
+}
+.food-log-macros {
+  display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px;
+}
+.food-log-tip {
+  font-size: 0.81rem; color: var(--text-muted); margin-top: 5px;
+}
+.meal-plan-card {
+  background: var(--surface-muted); border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm); padding: 14px;
+}
+.meal-plan-item {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  padding: 10px 11px; border-radius: 10px; background: var(--surface);
+  border: 1px solid var(--border); margin-top: 8px; flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .macro-bars-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cal-date-nav { width: 100%; justify-content: space-between; }
+}
