@@ -7,12 +7,14 @@
 // =========================================================================
 
 export const DEFAULT_FIREBASE_CONFIG = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  const firebaseConfig = {
+  apiKey: "AIzaSyCLhMin23eBGsPxZOf0psKHh3Y99miYe00",
+  authDomain: "mh-lifewise.firebaseapp.com",
+  projectId: "mh-lifewise",
+  storageBucket: "mh-lifewise.firebasestorage.app",
+  messagingSenderId: "1022361172213",
+  appId: "1:1022361172213:web:28c714fa24ff554966edbc",
+  measurementId: "G-X9JT0W3GHX"
 };
 
 export const ADMIN_EMAILS = [
