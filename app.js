@@ -1584,6 +1584,36 @@ function renderAll() {
   updateTrashBadge();
 }
 
+function initSmartScrollDock() {
+  const dock = $("scroll-dock");
+  const upBtn = $("scroll-top-btn");
+  const downBtn = $("scroll-bottom-btn");
+  const divider = $("scroll-dock-divider");
+  if (!dock || !upBtn || !downBtn) return;
+
+  const updateDock = () => {
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    if (maxScroll < 260) { dock.classList.add("is-hidden"); return; }
+    const y = window.scrollY;
+    const showUp = y > 160;
+    const showDown = y < maxScroll - 160;
+    if (!showUp && !showDown) { dock.classList.add("is-hidden"); return; }
+    dock.classList.remove("is-hidden");
+    upBtn.hidden = !showUp;
+    downBtn.hidden = !showDown;
+    if (divider) divider.hidden = !(showUp && showDown);
+  };
+
+  upBtn.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+  downBtn.onclick = () => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
+  window.addEventListener("scroll", updateDock, { passive: true });
+  window.addEventListener("resize", updateDock, { passive: true });
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(updateDock).observe(document.body);
+  }
+  setTimeout(updateDock, 250);
+}
+
 function bindEvents() {
   // Navigation tabs (desktop + mobile)
   document.querySelectorAll("[data-tab]").forEach((btn) => {
@@ -1805,11 +1835,8 @@ function bindEvents() {
     }
   });
 
-  // Scroll Top
-  window.addEventListener("scroll", () => {
-    $("scrollTopBtn").classList.toggle("show", window.scrollY > 260);
-  }, { passive: true });
-  $("scrollTopBtn").onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+  // Smart Scroll Up / Down Dock
+  initSmartScrollDock();
 
   // PWA Install + Service Worker
   if ("serviceWorker" in navigator) {
