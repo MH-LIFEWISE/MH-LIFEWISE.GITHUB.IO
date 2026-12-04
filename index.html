@@ -160,7 +160,9 @@
             </select>
           </div>
           <div class="breath-stage">
-            <div class="breath-orb" id="breathOrb">רוגע</div>
+            <div class="breath-ring-box">
+              <div class="breath-orb" id="breathOrb">רוגע</div>
+            </div>
             <div style="flex:1;min-width:0;">
               <div id="breathInstruction" style="font-weight:800;font-size:0.93rem;">לחץ להתחלת נשימה מודעת</div>
               <div id="breathCyclesText" style="font-size:0.8rem;color:var(--text-muted);">5 דקות של נשיפה איטית מרגיעות דופק ומתח</div>
@@ -736,6 +738,26 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-sm" data-close-modal="cloudModal">סגור</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-App Video Player Modal (ניגון סרטוני הדרכה ישירות בתוך האתר) -->
+  <div id="videoPlayerModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="נגן סרטון הדרכה">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3 id="videoModalTitle">▶️ סרטון הדרכה</h3>
+        <button type="button" class="modal-close" id="closeVideoModalBtn" aria-label="סגור נגן">✕</button>
+      </div>
+      <div class="modal-body" style="padding:12px;">
+        <div id="videoFrameWrap" class="video-frame-wrap"></div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <button type="button" id="switchVideoMirrorBtn" class="btn btn-xs btn-soft">🔄 החלף שרת נגן</button>
+        <div style="display:flex;gap:8px;">
+          <a id="videoExternalFallbackLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-xs">↗ פתח ב-YouTube</a>
+          <button type="button" id="footerCloseVideoBtn" class="btn btn-xs btn-primary">סגור</button>
+        </div>
       </div>
     </div>
   </div>
