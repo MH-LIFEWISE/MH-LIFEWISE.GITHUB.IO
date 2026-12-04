@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="fbg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#11252e"/>
+      <stop offset="50%" stop-color="#1b3a44"/>
+      <stop offset="100%" stop-color="#16342f"/>
+    </linearGradient>
+    <linearGradient id="stone" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#90cab9"/>
+      <stop offset="100%" stop-color="#43766c"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="300" fill="url(#fbg)"/>
+  <path d="M0 235 Q260 150 520 215 T1000 185 T1200 220 L1200 300 L0 300 Z" fill="#102127" opacity="0.72"/>
+  <circle cx="240" cy="115" r="72" fill="#89c9b8" opacity="0.12"/>
+  <!-- Zen stacked stones (balance & strength) -->
+  <g transform="translate(940, 0)" opacity="0.82">
+    <ellipse cx="0" cy="248" rx="92" ry="26" fill="url(#stone)" opacity="0.85"/>
+    <ellipse cx="-2" cy="204" rx="68" ry="22" fill="url(#stone)" opacity="0.92"/>
+    <ellipse cx="4" cy="166" rx="48" ry="18" fill="url(#stone)"/>
+    <ellipse cx="1" cy="134" rx="31" ry="14" fill="#bde4d7"/>
+    <ellipse cx="0" cy="109" rx="18" ry="10" fill="#e6f5ef"/>
+  </g>
+  <path d="M780 278 Q940 264 1100 278" stroke="#9ad6c5" stroke-width="2.5" fill="none" opacity="0.35"/>
+</svg>

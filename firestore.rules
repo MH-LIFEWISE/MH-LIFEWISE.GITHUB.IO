@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // כל משתמש מאומת ניגש רק למסמך האישי שלו (בידוד מלא לפי UID)
+    match /lifeOsUsers/{uid} {
+      allow read, write: if request.auth != null
+        && request.auth.uid == uid
+        && (
+          request.auth.token.email == "meirhadad74@gmail.com" ||
+          request.auth.token.email == "meirhadad75@gmail.com"
+        );
+    }
+  }
+}

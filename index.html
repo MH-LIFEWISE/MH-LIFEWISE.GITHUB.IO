@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1316">
+  <title>MH Life OS | המרכז השקט לחיים בריאים</title>
+  <meta name="description" content="מערכת חיים אישית, רגועה ומבוססת מדע — הרגלים, כושר, תזונה, תחזוקת בית ורכב ויומן אישי הניתנים לעריכה מלאה.">
+
+  <link rel="manifest" href="./manifest.json">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.svg">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="top-header">
+    <div class="container">
+      <div class="header-inner">
+        <div class="brand-wrap" id="brandHomeBtn" title="חזרה למסך היום שלי">
+          <img src="./icon.svg" alt="MH Life OS" class="brand-icon">
+          <div class="brand-text">
+            <span class="brand-name" id="headerBrandName">MH Life OS</span>
+            <span class="brand-sub" id="headerBrandSub">המרכז השקט לחיים בריאים, מאורגנים וארוכים</span>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <span class="sync-pill" id="syncPill" title="מצב שמירה">
+            <span class="sync-dot local" id="syncDot"></span>
+            <span id="syncLabel">שמור במכשיר ✓</span>
+          </span>
+          <button type="button" id="installPwaBtn" class="btn btn-sm btn-soft" hidden>📲 התקן</button>
+          <button type="button" id="toggleEditModeBtn" class="btn btn-sm btn-soft" title="הפעל מצב עריכה חי לכל התוכן והתמונות">✏️ עריכה חיה</button>
+          <button type="button" id="openAuditBtn" class="btn btn-sm" title="שקיפות מדעית — מה תוקן ושופר">🔬 מה תוקן?</button>
+          <button type="button" id="openTrashBtn" class="btn btn-sm" title="סל מחזור ושחזור פריטים">🗑️ <span id="trashCountBadge">0</span></button>
+          <button type="button" id="openCloudModalBtn" class="btn btn-sm" title="ענן, גיבוי JSON/TXT והגדרות האתר">☁️ גיבוי וענן</button>
+          <button type="button" id="themeToggleBtn" class="btn btn-icon" title="החלף מצב יום / לילה">☀️</button>
+        </div>
+      </div>
+
+      <nav class="desktop-tabs" aria-label="ניווט ראשי">
+        <button type="button" class="tab-btn active" data-tab="today">🌿 היום שלי</button>
+        <button type="button" class="tab-btn" data-tab="guides">📚 מדריך והרגלים</button>
+        <button type="button" class="tab-btn" data-tab="fitness">🏋️ כושר ותנועה</button>
+        <button type="button" class="tab-btn" data-tab="nutrition">🥗 תזונה ומתכונים</button>
+        <button type="button" class="tab-btn" data-tab="home">🏡 בית, רכב וטכנולוגיה</button>
+        <button type="button" class="tab-btn" data-tab="journal">📓 יומן ובריאות</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="liveEditBanner" class="live-edit-banner" hidden>
+      <div><strong>✏️ מצב עריכה חי פעיל</strong> — אפשר לערוך, להוסיף, להחליף תמונות, לנעוץ, לשכפל או למחוק כל פריט באתר. הכל נשמר אוטומטית.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" id="editSiteMetaBtn" class="btn btn-xs btn-primary">⚙️ ערוך כותרת ומוטו</button>
+        <button type="button" id="exitEditModeBtn" class="btn btn-xs">✅ סיום עריכה</button>
+      </div>
+    </div>
+
+    <div class="search-bar-wrap">
+      <input type="search" id="globalSearchInput" class="search-input" placeholder="🔍 חפש בכל האתר (למשל: שיניים, סקוואט, קריאטין, רכב, פחת, נשימה, סלמון...)">
+    </div>
+
+    <div id="globalSearchResults" class="search-results-panel" hidden></div>
+
+    <!-- TAB 1: TODAY -->
+    <section id="view-today" class="view active">
+      <div class="calm-banner">
+        <img id="bannerImg-today" src="./calm-hero.svg" alt="נוף רגוע" class="calm-banner-img">
+        <button type="button" class="banner-edit-btn" data-edit-banner="today">🖼️ החלף תמונה</button>
+        <div class="calm-banner-content">
+          <div>
+            <span class="calm-banner-eyebrow" id="todayDateLabel">קצב אישי רגוע • ללא שעות קשיחות</span>
+            <h2 id="heroGreetingTitle">יום רגוע ומאוזן</h2>
+            <p id="heroMottoText"></p>
+          </div>
+          <div class="hero-progress-box">
+            <div class="hero-progress-num" id="todayProgressPct">0%</div>
+            <div class="hero-progress-label" id="todayProgressSub">0 מתוך 0 הושלמו היום</div>
+            <div class="progress-track"><div class="progress-fill" id="todayProgressFill" style="width:0%"></div></div>
+            <button type="button" id="resetTodayBtn" class="btn btn-xs" style="margin-top:8px;width:100%;">🔄 התחל יום חדש</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Calm Interactive Tools -->
+      <div class="tools-grid">
+        <div class="tool-card">
+          <div class="tool-title">
+            <span>💧 שתיית מים יומית</span>
+            <span class="tag-pill blue" id="waterSummaryText">0 / 2.5 ליטר</span>
+          </div>
+          <div class="water-cups" id="waterCupsWrap"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:auto;">
+            <button type="button" id="addWaterCupBtn" class="btn btn-xs btn-primary">+ כוס (250 מ״ל)</button>
+            <button type="button" id="resetWaterBtn" class="btn btn-xs">אפס</button>
+          </div>
+        </div>
+
+        <div class="tool-card">
+          <div class="tool-title">
+            <span>🌬️ מנחה נשימה רגוע</span>
+            <select id="breathModeSelect" class="input-field" style="width:auto;padding:4px 8px;font-size:0.78rem;">
+              <option value="4-4-6">הרגעה 4-4-6</option>
+              <option value="4-0-6">סרעפתית 4-6</option>
+              <option value="4-4-4">איזון 4-4-4</option>
+              <option value="4-7-8">שינה 4-7-8</option>
+            </select>
+          </div>
+          <div class="breath-stage">
+            <div class="breath-orb" id="breathOrb">רוגע</div>
+            <div style="flex:1;">
+              <div id="breathInstruction" style="font-weight:800;font-size:0.94rem;">לחץ להתחלת נשימה מודעת</div>
+              <div id="breathCyclesText" style="font-size:0.8rem;color:var(--text-muted);">5 דקות של נשיפה איטית מרגיעות דופק ומתח</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;margin-top:auto;">
+            <button type="button" id="breathToggleBtn" class="btn btn-xs btn-primary" style="flex:1;">▶️ התחל נשימה</button>
+          </div>
+        </div>
+
+        <div class="tool-card">
+          <div class="tool-title">
+            <span>⏱️ טיימר מיקוד ומנוחה</span>
+            <span class="tag-pill" id="timerLabelTag">פומודורו</span>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div class="timer-display" id="focusTimerDisplay">25:00</div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" id="timerStartBtn" class="btn btn-xs btn-primary">▶️</button>
+              <button type="button" id="timerResetBtn" class="btn btn-xs">↺</button>
+            </div>
+          </div>
+          <div class="preset-row">
+            <button type="button" class="btn btn-xs" data-timer-sec="1500" data-timer-name="פומודורו 25 דק׳">25 דק׳</button>
+            <button type="button" class="btn btn-xs" data-timer-sec="1200" data-timer-name="תזכורת עיניים 20-20-20">20 דק׳ עיניים</button>
+            <button type="button" class="btn btn-xs" data-timer-sec="300" data-timer-name="מתיחות / קיר 5 דק׳">5 דק׳ מתיחה</button>
+            <button type="button" class="btn btn-xs" data-timer-sec="60" data-timer-name="מנוחת סט 60 ש׳">60 ש׳ סט</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-bar">
+        <h3>🌿 זרימת היום שלך (גמישה וללא לחץ זמנים)</h3>
+        <button type="button" id="addDailyPhaseBtn" class="btn btn-sm btn-soft">+ הוסף שלב יומי</button>
+      </div>
+      <div id="dailyPhasesGrid" class="grid-2"></div>
+    </section>
+
+    <!-- TAB 2: GUIDES & HABITS -->
+    <section id="view-guides" class="view">
+      <div class="calm-banner">
+        <img id="bannerImg-guides" src="./calm-morning.svg" alt="מדריך והרגלים" class="calm-banner-img">
+        <button type="button" class="banner-edit-btn" data-edit-banner="guides">🖼️ החלף תמונה</button>
+        <div class="calm-banner-content">
+          <div>
+            <span class="calm-banner-eyebrow">ידע מאומת ומרוכז במקום אחד</span>
+            <h2>מדריך ההרגלים והעקרונות שלך</h2>
+            <p>שיניים, יציבה, עיניים, נשימה וקול, שינה עמוקה וחוסן נפשי — ללא כפילויות וללא מיתוסים.</p>
+          </div>
+          <button type="button" id="addGuideBtn" class="btn btn-sm btn-primary">+ הוסף כרטיס מדריך</button>
+        </div>
+      </div>
+
+      <div id="guideFilterPills" class="filter-pills"></div>
+      <div id="guidesGrid" class="grid-2"></div>
+    </section>
+
+    <!-- TAB 3: FITNESS -->
+    <section id="view-fitness" class="view">
+      <div class="calm-banner">
+        <img id="bannerImg-fitness" src="./calm-fitness.svg" alt="כושר ותנועה" class="calm-banner-img">
+        <button type="button" class="banner-edit-btn" data-edit-banner="fitness">🖼️ החלף תמונה</button>
+        <div class="calm-banner-content">
+          <div>
+            <span class="calm-banner-eyebrow">כוח, גמישות ואריכות ימים</span>
+            <h2>כושר, מתיחות ותוכניות אימון</h2>
+            <p>כל 6 התוכניות שלך מאורגנות עם סרטוני הדרכה, תיקיית הדרייב, תיקוני בטיחות ומעקב סיום.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a id="driveExercisesLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm">📁 תיקיית תרגילים</a>
+            <button type="button" id="addWorkoutBtn" class="btn btn-sm btn-primary">+ תוכנית אימון חדשה</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="workoutSelectorPills" class="filter-pills"></div>
+      <div id="activeWorkoutContainer"></div>
+    </section>
+
+    <!-- TAB 4: NUTRITION -->
+    <section id="view-nutrition" class="view">
+      <div class="calm-banner">
+        <img id="bannerImg-nutrition" src="./calm-nutrition.svg" alt="תזונה ומתכונים" class="calm-banner-img">
+        <button type="button" class="banner-edit-btn" data-edit-banner="nutrition">🖼️ החלף תמונה</button>
+        <div class="calm-banner-content">
+          <div>
+            <span class="calm-banner-eyebrow">פשוט, טעים ומבוסס מדע</span>
+            <h2>תזונה, מתכונים ותוספים</h2>
+            <p>מחשבון חלבון אישי, רעיונות לארוחות מאוזנות, מאגר מזונות והמלצות תוספים מדויקות.</p>
+          </div>
+          <button type="button" id="addRecipeBtn" class="btn btn-sm btn-primary">+ הוסף מתכון / ארוחה</button>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:18px;">
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">🧮 מחשבון חלבון ומים אישי (מבוסס ISSN)</h3>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="calcWeightInput">משקל גוף (ק״ג)</label>
+              <input type="number" id="calcWeightInput" class="input-field" min="35" max="200" step="1">
+            </div>
+            <div class="form-group">
+              <label for="calcActivitySelect">רמת פעילות</label>
+              <select id="calcActivitySelect" class="input-field">
+                <option value="light">כללי / הליכות (1.2–1.5 ג׳/ק״ג)</option>
+                <option value="strength">אימוני כוח (1.6–2.0 ג׳/ק״ג)</option>
+                <option value="intense">אימון עצים / חיטוב (1.8–2.2 ג׳/ק״ג)</option>
+              </select>
+            </div>
+          </div>
+          <div id="calcOutputBox" class="guide-note" style="margin-top:4px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title">🌱 עקרונות אכילה רגועה</h3>
+            <button type="button" id="addPrincipleBtn" class="btn btn-xs btn-soft">+ עיקרון</button>
+          </div>
+          <ul id="nutritionPrinciplesList" class="guide-points"></ul>
+        </div>
+      </div>
+
+      <div class="section-bar">
+        <h3>🍽️ אפשרויות ארוחה ומתכונים</h3>
+        <div id="recipeFilterPills" class="filter-pills" style="margin:0;"></div>
+      </div>
+      <div id="recipesGrid" class="grid-2" style="margin-bottom:22px;"></div>
+
+      <div class="section-bar">
+        <h3>🛒 מאגר מזונות מומלצים</h3>
+      </div>
+      <div id="foodGroupsGrid" class="grid-3" style="margin-bottom:22px;"></div>
+
+      <div class="section-bar">
+        <h3>💊 תוספי תזונה (מדויק ומבוסס)</h3>
+        <button type="button" id="addSupplementBtn" class="btn btn-sm btn-soft">+ הוסף תוסף</button>
+      </div>
+      <div id="supplementsGrid" class="grid-2"></div>
+    </section>
+
+    <!-- TAB 5: HOME, CAR & TECH -->
+    <section id="view-home" class="view">
+      <div class="calm-banner">
+        <img id="bannerImg-home" src="./calm-home.svg" alt="בית ורכב" class="calm-banner-img">
+        <button type="button" class="banner-edit-btn" data-edit-banner="home">🖼️ החלף תמונה</button>
+        <div class="calm-banner-content">
+          <div>
+            <span class="calm-banner-eyebrow">שקט נפשי דרך סדר, בטיחות ומניעה</span>
+            <h2>תחזוקת בית, רכב וטכנולוגיה</h2>
+            <p>לוח משימות תקופתי חכם + צ׳ק-ליסטים לבטיחות נהיגה, ציוד ברכב, בית חכם וגיבויים.</p>
+          </div>
+          <button type="button" id="addMaintBtn" class="btn btn-sm btn-primary">+ משימת תחזוקה תקופתית</button>
+        </div>
+      </div>
+
+      <div class="section-bar">
+        <h3>🗓️ לוח תחזוקה תקופתית חכם (חודשי / רבעוני / חצי-שנתי / שנתי)</h3>
+      </div>
+      <div id="maintenanceGrid" class="grid-2" style="margin-bottom:22px;"></div>
+
+      <div class="section-bar">
+        <h3>✅ צ׳ק-ליסטים וכללי זהב (רכב, בית וטכנולוגיה)</h3>
+        <button type="button" id="addChecklistGroupBtn" class="btn btn-sm btn-soft">+ רשימה חדשה</button>
+      </div>
+      <div id="checklistsGrid" class="grid-2"></div>
+    </section>
+
+    <!-- TAB 6: JOURNAL & HEALTH -->
+    <section id="view-journal" class="view">
+      <div class="calm-banner">
+        <img id="bannerImg-journal" src="./calm-sleep.svg" alt="יומן ובריאות" class="calm-banner-img">
+        <button type="button" class="banner-edit-btn" data-edit-banner="journal">🖼️ החלף תמונה</button>
+        <div class="calm-banner-content">
+          <div>
+            <span class="calm-banner-eyebrow">הקשבה לעצמך לאורך הדרך</span>
+            <h2>יומן יומי, מעקב כאבים וביקורות רפואיות</h2>
+            <p>הכרת תודה, 3 דברים טובים ותכנון מחר, תיעוד כאבים לרופא ומעקב בדיקות שנתיות.</p>
+          </div>
+          <a id="driveMotivationLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm">✨ תיקיית מוטיבציה</a>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:22px;">
+        <div class="card">
+          <div class="card-head"><h3 class="card-title">✍️ רשומה יומית (הכרת תודה, רגשות ומחר)</h3></div>
+          <form id="journalForm">
+            <div class="form-group">
+              <label for="jGratitude">🙏 דבר אחד שאני מעריך היום / 3 דברים טובים שקרו</label>
+              <textarea id="jGratitude" rows="2" class="input-field" placeholder="גם דברים קטנים שווים המון..."></textarea>
+            </div>
+            <div class="form-group">
+              <label for="jFeelings">💭 מחשבות או רגשות לשחרר</label>
+              <textarea id="jFeelings" rows="2" class="input-field" placeholder="אופציונלי — פריקה שקטה בלי שיפוטיות..."></textarea>
+            </div>
+            <div class="form-group">
+              <label for="jTomorrow">🗓️ הכנות וצעד קטן וחשוב למחר</label>
+              <input type="text" id="jTomorrow" class="input-field" placeholder="משימה אחת פשוטה להתחיל איתה...">
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">💾 שמור ביומן</button>
+          </form>
+          <div id="journalHistoryList" style="margin-top:16px;display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3 class="card-title">🩹 יומן הקשבה לגוף ותיעוד כאבים</h3></div>
+          <form id="painForm">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="pArea">אזור בגוף</label>
+                <input type="text" id="pArea" class="input-field" required placeholder="למשל: גב תחתון / צוואר / כתף">
+              </div>
+              <div class="form-group">
+                <label for="pLevel">עוצמה (1–10)</label>
+                <input type="number" id="pLevel" class="input-field" min="1" max="10" value="4">
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="pNotes">מה קדם לזה / הערה לרופא</label>
+              <input type="text" id="pNotes" class="input-field" placeholder="למשל: אחרי ישיבה ממושכת או אימון...">
+            </div>
+            <button type="submit" class="btn btn-warm" style="width:100%;">➕ תעד כאב במעקב</button>
+          </form>
+          <div id="painHistoryList" style="margin-top:16px;display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto;"></div>
+        </div>
+      </div>
+
+      <div class="section-bar">
+        <h3>🩺 מעקב ביקורות רפואיות שנתיות</h3>
+        <button type="button" id="addCheckupBtn" class="btn btn-sm btn-soft">+ הוסף רופא / בדיקה</button>
+      </div>
+      <div id="checkupsGrid" class="grid-2"></div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-nav" aria-label="ניווט תחתון">
+    <button type="button" class="mnav-btn active" data-tab="today"><span>🌿</span><span>היום</span></button>
+    <button type="button" class="mnav-btn" data-tab="guides"><span>📚</span><span>מדריך</span></button>
+    <button type="button" class="mnav-btn" data-tab="fitness"><span>🏋️</span><span>כושר</span></button>
+    <button type="button" class="mnav-btn" data-tab="nutrition"><span>🥗</span><span>תזונה</span></button>
+    <button type="button" class="mnav-btn" data-tab="home"><span>🏡</span><span>בית/רכב</span></button>
+    <button type="button" class="mnav-btn" data-tab="journal"><span>📓</span><span>יומן</span></button>
+  </nav>
+
+  <button type="button" id="scrollTopBtn" class="scroll-top-btn" title="לראש הדף">↑</button>
+  <div id="toastContainer" aria-live="polite"></div>
+
+  <!-- Universal Dynamic Editor Modal -->
+  <div id="editorModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="editorModalTitle">✏️ עריכה</h3>
+        <button type="button" class="modal-close" data-close-modal="editorModal">✕</button>
+      </div>
+      <form id="editorModalForm">
+        <div class="modal-body" id="editorModalFields"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm" data-close-modal="editorModal">ביטול</button>
+          <button type="submit" class="btn btn-sm btn-primary">💾 שמור שינויים</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Scientific Audit Modal -->
+  <div id="auditModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3>🔬 שקיפות מדעית ובטיחותית — מה תוקן ושופר</h3>
+        <button type="button" class="modal-close" data-close-modal="auditModal">✕</button>
+      </div>
+      <div class="modal-body" id="auditModalBody"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm btn-primary" data-close-modal="auditModal">מצוין, הבנתי</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Trash Modal -->
+  <div id="trashModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>🗑️ סל מחזור ושחזור</h3>
+        <button type="button" class="modal-close" data-close-modal="trashModal">✕</button>
+      </div>
+      <div class="modal-body" id="trashModalBody"></div>
+      <div class="modal-footer">
+        <button type="button" id="emptyTrashBtn" class="btn btn-sm btn-danger">🧹 רוקן סל</button>
+        <button type="button" class="btn btn-sm" data-close-modal="trashModal">סגור</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cloud, Backup & Settings Modal -->
+  <div id="cloudModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3>☁️ גיבוי מלא, סנכרון ענן והגדרות האתר</h3>
+        <button type="button" class="modal-close" data-close-modal="cloudModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="card" style="margin-bottom:14px;">
+          <h4 style="margin:0 0 8px;">📦 גיבוי וייבוא (עובד תמיד — גם בלי ענן)</h4>
+          <p style="margin:0 0 12px;font-size:0.86rem;color:var(--text-muted);">כל שינוי שלך נשמר מיד בדפדפן. מומלץ להוריד גיבוי JSON מדי פעם או להעביר בין מכשירים.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="exportJsonBtn" class="btn btn-sm btn-primary">📤 הורד גיבוי JSON מלא</button>
+            <label class="btn btn-sm btn-soft" style="cursor:pointer;">
+              📥 ייבוא גיבוי JSON
+              <input type="file" id="importJsonInput" accept=".json" hidden>
+            </label>
+            <button type="button" id="exportTxtBtn" class="btn btn-sm">📄 ייצוא ל-TXT קריא</button>
+            <button type="button" id="resetDefaultsBtn" class="btn btn-sm btn-danger">↩️ איפוס לברירת מחדל</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h4 style="margin:0 0 8px;">☁️ סנכרון ענן אופציונלי (Firebase + Google)</h4>
+          <p style="margin:0 0 10px;font-size:0.86rem;color:var(--text-muted);">
+            רוצה שכל עריכה בטלפון תסתנכרן אוטומטית למחשב כמו ב-MH-PAGE ו-MHLMP? הדבק כאן את ה-Firebase Config (JSON) מהפרויקט שלך והתחבר עם Google.
+          </p>
+          <div id="cloudUserBox" style="margin-bottom:10px;font-size:0.88rem;"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+            <button type="button" id="cloudLoginBtn" class="btn btn-sm btn-primary">🔐 התחבר עם Google</button>
+            <button type="button" id="cloudSyncNowBtn" class="btn btn-sm btn-soft" hidden>🔄 סנכרן עכשיו</button>
+            <button type="button" id="cloudLogoutBtn" class="btn btn-sm btn-danger" hidden>🚪 התנתק</button>
+          </div>
+          <div class="form-group" style="margin-bottom:8px;">
+            <label for="firebaseCfgTextarea">הגדרות Firebase Config (אופציונלי — או ערוך ישירות ב-firebase-config.js)</label>
+            <textarea id="firebaseCfgTextarea" rows="4" class="input-field" dir="ltr" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}'></textarea>
+          </div>
+          <button type="button" id="saveFirebaseCfgBtn" class="btn btn-xs btn-soft">💾 שמור הגדרות Firebase</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm" data-close-modal="cloudModal">סגור</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden Image Uploader for Banner/Custom Image Editing -->
+  <input type="file" id="bannerImageUploadInput" accept="image/*" hidden>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
