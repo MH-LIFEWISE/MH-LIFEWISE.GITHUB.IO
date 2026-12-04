@@ -1,0 +1,33 @@
+{
+  "id": "./",
+  "name": "MH Life OS | מדריך החיים החכם",
+  "short_name": "MH Life OS",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#090D16",
+  "theme_color": "#090D16",
+  "orientation": "portrait-primary",
+  "lang": "he",
+  "dir": "rtl",
+  "description": "מערכת אישית חכמה, מבוססת מדע וניתנת לעריכה מלאה — הרגלים, בריאות, כושר, תזונה, בית, רכב ויומן אישי.",
+  "categories": [
+    "lifestyle",
+    "health",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
