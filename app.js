@@ -4,6 +4,7 @@ import { getActiveFirebaseConfig, isAdminEmail } from "./firebase-config.js";
 const STORAGE_GUEST_KEY = "mh_life_os_guest_v2";
 const STORAGE_UI_KEY = "mh_life_os_ui_v2";
 const STORAGE_THEME_KEY = "mh_life_os_theme_v1";
+const STORAGE_AI_KEY = "mh_life_os_ai_cfg_v1";
 
 const $ = (id) => document.getElementById(id);
 
@@ -55,6 +56,8 @@ const state = {
   activeGuideCat: "הכל",
   activeWorkoutId: "w-longevity-express",
   activeRecipeMeal: "הכל",
+  calorieDate: todayIso(),
+  pendingFoodImgBase64: null,
   deferredPwa: null,
   pendingBannerKey: null,
   // Auth & Multi-User Admin Scope
@@ -381,7 +384,9 @@ function restoreTrashItem(trashId) {
     if (cl) cl.items.push(p);
   } else if (entry.kind === "checkup") state.data.checkups.push(p);
   else if (entry.kind === "journal") state.data.journalEntries.unshift(p);
-  else if (entry.kind === "pain") state.data.painLogs.unshift(p);
+ else if (entry.kind === "pain") state.data.painLogs.unshift(p);
+  else if (entry.kind === "calorieLog") { state.data.calorieLogs = state.data.calorieLogs || []; state.data.calorieLogs.unshift(p); }
+  else if (entry.kind === "mealPlan") { state.data.aiMealPlans = state.data.aiMealPlans || []; state.data.aiMealPlans.unshift(p); }
 
   saveData(`♻️ שוחזר: ${entry.label}`);
   renderAll();
@@ -986,28 +991,581 @@ function openExerciseEditor(wk, existing = null) {
 }
 
 // =========================================================================
-// TAB 4: NUTRITION
+// TAB 4: NUTRITION, CALORIE TRACKER & MULTI-PROVIDER AI ENGINE
 // =========================================================================
-function updateNutritionCalc() {
-  const w = Math.max(35, Math.min(200, Number($("calcWeightInput").value || 75)));
-  const act = $("calcActivitySelect").value || "strength";
-  state.data.meta.userWeightKg = w;
-  state.data.meta.activityLevel = act;
+function getAiCfg() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_AI_KEY) || "{}");
+    return {
+      provider: raw.provider || "auto",
+      gemini: String(raw.gemini || "").trim(),
+      groq: String(raw.groq || "").trim(),
+      openrouter: String(raw.openrouter || "").trim()
+    };
+  } catch {
+    return { provider: "auto", gemini: "", groq: "", openrouter: "" };
+  }
+}
 
-  const ranges = { light: [1.2, 1.5], strength: [1.6, 2.0], intense: [1.8, 2.2] };
-  const [lo, hi] = ranges[act] || [1.6, 2.0];
-  const minP = Math.round(w * lo), maxP = Math.round(w * hi);
-  const perMeal = Math.round(((minP + maxP) / 2) / 3.5);
+function populateAiCfgUi() {
+  const c = getAiCfg();
+  if ($("aiProviderSelect")) $("aiProviderSelect").value = c.provider;
+  if ($("aiKeyGemini")) $("aiKeyGemini").value = c.gemini;
+  if ($("aiKeyGroq")) $("aiKeyGroq").value = c.groq;
+  if ($("aiKeyOpenRouter")) $("aiKeyOpenRouter").value = c.openrouter;
+}
+
+function saveAiCfgFromUi() {
+  const cfg = {
+    provider: $("aiProviderSelect")?.value || "auto",
+    gemini: ($("aiKeyGemini")?.value || "").replace(/\s+/g, ""),
+    groq: ($("aiKeyGroq")?.value || "").replace(/\s+/g, ""),
+    openrouter: ($("aiKeyOpenRouter")?.value || "").replace(/\s+/g, "")
+  };
+  localStorage.setItem(STORAGE_AI_KEY, JSON.stringify(cfg));
+  return cfg;
+}
+
+function extractAiJson(raw) {
+  const clean = String(raw || "").replace(/```json|```/gi, "").trim();
+  const s = clean.indexOf("{");
+  const e = clean.lastIndexOf("}");
+  if (s === -1 || e === -1 || e <= s) throw new Error("תגובת ה-AI לא הייתה בפורמט JSON תקין");
+  return JSON.parse(clean.slice(s, e + 1));
+}
+
+async function runNutritionAi(systemPrompt, userPrompt, { imageBase64 = null } = {}) {
+  const cfg = getAiCfg();
+
+  const callGemini = async () => {
+    const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
+    let lastErr = "Gemini error";
+    for (const model of models) {
+      const parts = [{ text: `${systemPrompt}\n\n${userPrompt}` }];
+      if (imageBase64) parts.push({ inline_data: { mime_type: "image/jpeg", data: imageBase64 } });
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cfg.gemini)}`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts }] }) }
+      );
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const txt = json?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
+        if (txt) return { text: txt, engine: `Google Gemini (${model})` };
+      }
+      lastErr = json?.error?.message || `HTTP ${res.status}`;
+    }
+    throw new Error(lastErr);
+  };
+
+  const callOpenAiCompat = async (url, key, model, extraHeaders = {}) => {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, ...extraHeaders },
+      body: JSON.stringify({
+        model,
+        temperature: 0.35,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt }
+        ]
+      })
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json?.error?.message || `HTTP ${res.status}`);
+    const txt = json?.choices?.[0]?.message?.content?.trim();
+    if (!txt) throw new Error("תגובה ריקה");
+    return txt;
+  };
+
+  const callKeylessFree = async () => {
+    const res = await fetch("https://text.pollinations.ai/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "openai",
+        private: true,
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt }
+        ]
+      })
+    });
+    if (!res.ok) throw new Error(`Free AI HTTP ${res.status}`);
+    const txt = (await res.text()).trim();
+    if (!txt || txt.startsWith("<!DOCTYPE")) throw new Error("תגובה לא תקינה מהמנוע החינמי");
+    return { text: txt, engine: "מנוע חינמי ללא מפתח" };
+  };
+
+  if (imageBase64) {
+    if (!cfg.gemini) {
+      throw new Error("לניתוח תמונות אוכל נדרש מפתח חינמי של Google Gemini (לחץ על '⚙️ מפתחות AI' והדבק מפתח מ-AI Studio).");
+    }
+    return await callGemini();
+  }
+
+  const runners = {
+    gemini: cfg.gemini ? callGemini : null,
+    groq: cfg.groq ? async () => ({
+      text: await callOpenAiCompat("https://api.groq.com/openai/v1/chat/completions", cfg.groq, "llama-3.3-70b-versatile"),
+      engine: "Groq (Llama 3.3)"
+    }) : null,
+    openrouter: cfg.openrouter ? async () => ({
+      text: await callOpenAiCompat("https://openrouter.ai/api/v1/chat/completions", cfg.openrouter, "openrouter/free", { "HTTP-Referer": location.origin, "X-Title": "MH Life OS" }),
+      engine: "OpenRouter"
+    }) : null,
+    free: callKeylessFree
+  };
+
+  const baseOrder = ["gemini", "groq", "openrouter", "free"];
+  const order = cfg.provider !== "auto" && runners[cfg.provider]
+    ? [cfg.provider, ...baseOrder.filter((k) => k !== cfg.provider)]
+    : baseOrder;
+
+  const errs = [];
+  for (const name of order) {
+    if (!runners[name]) continue;
+    try { return await runners[name](); }
+    catch (err) { errs.push(`${name}: ${err.message}`); }
+  }
+  throw new Error(`כל מנועי ה-AI נכשלו (${errs.join(" | ")}). מומלץ להזין מפתח Gemini חינמי בהגדרות.`);
+}
+
+function getNutritionTargets() {
+  const m = state.data.meta || {};
+  const w = Math.max(35, Math.min(220, Number(m.userWeightKg || 75)));
+  const h = Math.max(120, Math.min(230, Number(m.userHeightCm || 175)));
+  const age = Math.max(14, Math.min(110, Number(m.userAge || 29)));
+  const gender = m.userGender === "female" ? "female" : "male";
+  const act = m.activityLevel || "strength";
+  const goal = m.userGoal || "maintain";
+
+  // Mifflin-St Jeor BMR
+  const bmr = Math.round(10 * w + 6.25 * h - 5 * age + (gender === "male" ? 5 : -161));
+  const actMult = { sedentary: 1.2, light: 1.375, strength: 1.55, intense: 1.725 }[act] || 1.55;
+  const tdee = Math.round(bmr * actMult);
+
+  const goalMult = { cut: 0.82, recomp: 0.90, maintain: 1.0, bulk: 1.12 }[goal] || 1.0;
+  const goalLabels = {
+    cut: "חיטוב וירידה מתונה במשקל",
+    recomp: "חיטוב עדין ושימור שריר",
+    maintain: "שמירה על משקל ובריאות",
+    bulk: "עלייה נקייה במסת שריר"
+  };
+  const calories = Math.max(gender === "male" ? 1500 : 1200, Math.round(tdee * goalMult));
+
+  const proteinPerKg = goal === "cut" || goal === "recomp" ? 1.9 : (act === "sedentary" ? 1.3 : 1.75);
+  const protein = Math.round(w * proteinPerKg);
+  const fat = Math.round((calories * 0.27) / 9);
+  const carbs = Math.max(60, Math.round((calories - protein * 4 - fat * 9) / 4));
+  const fiber = Math.round((calories / 1000) * 14);
+  const waterMin = (w * 0.033).toFixed(1);
+  const waterMax = (w * 0.042).toFixed(1);
+
+  return { bmr, tdee, calories, protein, carbs, fat, fiber, waterMin, waterMax, goal, goalLabel: goalLabels[goal] || goalLabels.maintain, w, h, age, gender, dietPrefs: m.dietPrefs || "" };
+}
+
+function updateNutritionCalc() {
+  const m = state.data.meta;
+  m.userWeightKg = Math.max(35, Math.min(220, Number($("calcWeightInput").value || m.userWeightKg || 75)));
+  m.userHeightCm = Math.max(120, Math.min(230, Number($("calcHeightInput").value || m.userHeightCm || 175)));
+  m.userAge = Math.max(14, Math.min(110, Number($("calcAgeInput").value || m.userAge || 29)));
+  m.userGender = $("calcGenderSelect").value || "male";
+  m.activityLevel = $("calcActivitySelect").value || "strength";
+  m.userGoal = $("calcGoalSelect").value || "maintain";
+  m.dietPrefs = ($("calcDietPrefsInput").value || "").trim();
+
+  const t = getNutritionTargets();
   $("calcOutputBox").innerHTML = `
-    <strong>יעד חלבון יומי מומלץ:</strong> ${minP}–${maxP} גרם ביום (כ-${perMeal} ג׳ לארוחה, ב-3–4 ארוחות).<br>
-    <strong>יעד שתייה מוערך:</strong> ${(w * 0.033).toFixed(1)}–${(w * 0.042).toFixed(1)} ליטר מים ביום.
+    <strong>🎯 יעד יומי (${escapeHtml(t.goalLabel)}): ${t.calories.toLocaleString("he-IL")} קק״ל</strong>
+    <span style="font-size:0.8rem;color:var(--text-muted);">(BMR: ${t.bmr} • TDEE: ${t.tdee})</span><br>
+    🥩 <strong>חלבון:</strong> ${t.protein} ג׳ • 🌾 <strong>פחמימות:</strong> ${t.carbs} ג׳ • 🥑 <strong>שומן:</strong> ${t.fat} ג׳ • 🥦 <strong>סיבים:</strong> ${t.fiber} ג׳<br>
+    💧 <strong>יעד מים:</strong> ${t.waterMin}–${t.waterMax} ליטר ביום (מפוזר ב-3–4 ארוחות של כ-${Math.round(t.protein / 3.5)} ג׳ חלבון).
   `;
+  renderCalorieTracker();
+}
+
+function shiftIsoDate(isoStr, deltaDays) {
+  const d = new Date(isoStr + "T12:00:00");
+  d.setDate(d.getDate() + deltaDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function renderCalorieTracker() {
+  const targets = getNutritionTargets();
+  const dateStr = state.calorieDate || todayIso();
+  if ($("calorieDateInput")) $("calorieDateInput").value = dateStr;
+
+  const logs = (state.data.calorieLogs || []).filter((x) => x.date === dateStr);
+  const totals = logs.reduce((acc, it) => ({
+    calories: acc.calories + (Number(it.calories) || 0),
+    protein: acc.protein + (Number(it.protein) || 0),
+    carbs: acc.carbs + (Number(it.carbs) || 0),
+    fat: acc.fat + (Number(it.fat) || 0),
+    fiber: acc.fiber + (Number(it.fiber) || 0)
+  }), { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 });
+
+  const pct = targets.calories ? Math.round((totals.calories / targets.calories) * 100) : 0;
+  const rem = targets.calories - totals.calories;
+
+  $("calSummaryBadge").textContent = `${Math.round(totals.calories).toLocaleString("he-IL")} / ${targets.calories.toLocaleString("he-IL")} קק״ל (${pct}%)`;
+  $("calProgressMainLabel").textContent = `נאכלו ${Math.round(totals.calories).toLocaleString("he-IL")} מתוך ${targets.calories.toLocaleString("he-IL")} קק״ל`;
+  $("calRemainingLabel").textContent = rem >= 0
+    ? `נותרו ${Math.round(rem).toLocaleString("he-IL")} קק״ל ליעד`
+    : `חריגה של ${Math.round(Math.abs(rem)).toLocaleString("he-IL")} קק״ל מהיעד`;
+  $("calRemainingLabel").style.color = rem < -120 ? "var(--danger)" : "var(--accent)";
+
+  const bar = $("calProgressBar");
+  bar.style.width = `${Math.min(100, pct)}%`;
+  bar.classList.toggle("over-limit", rem < -120);
+
+  const macroCards = [
+    { label: "🥩 חלבון", val: Math.round(totals.protein), target: targets.protein, cls: "macro-fill-protein" },
+    { label: "🌾 פחמימה", val: Math.round(totals.carbs), target: targets.carbs, cls: "macro-fill-carbs" },
+    { label: "🥑 שומן", val: Math.round(totals.fat), target: targets.fat, cls: "macro-fill-fat" },
+    { label: "🥦 סיבים", val: Math.round(totals.fiber), target: targets.fiber, cls: "macro-fill-fiber" }
+  ];
+  $("macroBarsWrap").innerHTML = macroCards.map((mc) => {
+    const p = mc.target ? Math.min(100, Math.round((mc.val / mc.target) * 100)) : 0;
+    return `
+      <div class="macro-box">
+        <div class="macro-box-top"><span>${mc.label}</span><span>${mc.val}/${mc.target}ג׳</span></div>
+        <div class="progress-track" style="height:6px;"><div class="progress-fill ${mc.cls}" style="width:${p}%"></div></div>
+      </div>
+    `;
+  }).join("");
+
+  const listEl = $("calorieLogList");
+  if (!logs.length) {
+    listEl.innerHTML = `<div style="text-align:center;color:var(--text-muted);font-size:0.88rem;padding:12px 0;">עדיין לא תועדו מאכלים לתאריך ${escapeHtml(dateStr)} — כתוב למעלה מה אכלת ולחץ "✨ נתח אוכל עם AI".</div>`;
+    return;
+  }
+
+  listEl.innerHTML = logs.map((it) => `
+    <div class="food-log-row">
+      <div style="flex:1;min-width:0;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span class="tag-pill">${escapeHtml(it.meal || "ארוחה")}</span>
+          <strong style="font-size:0.94rem;">${escapeHtml(it.name)}</strong>
+          ${it.healthScore ? `<span class="tag-pill blue">איכות ${escapeHtml(it.healthScore)}/10</span>` : ""}
+        </div>
+        <div class="food-log-macros">
+          <span class="tag-pill warm">🔥 ${Math.round(it.calories || 0)} קק״ל</span>
+          <span class="tag-pill">חלבון ${Math.round(it.protein || 0)}ג׳</span>
+          <span class="tag-pill blue">פחמימה ${Math.round(it.carbs || 0)}ג׳</span>
+          <span class="tag-pill">שומן ${Math.round(it.fat || 0)}ג׳</span>
+          ${it.fiber ? `<span class="tag-pill">סיבים ${Math.round(it.fiber)}ג׳</span>` : ""}
+        </div>
+        ${it.breakdown ? `<div class="food-log-tip">📊 ${escapeHtml(it.breakdown)}</div>` : ""}
+        ${it.tip ? `<div class="food-log-tip" style="color:var(--accent);">💡 ${escapeHtml(it.tip)}</div>` : ""}
+      </div>
+      <div style="display:flex;gap:5px;flex-shrink:0;">
+        <button type="button" class="btn btn-xs" data-edit-cal="${escapeHtml(it.id)}" title="ערוך">✏️</button>
+        <button type="button" class="btn btn-xs btn-danger" data-del-cal="${escapeHtml(it.id)}" title="מחק">✕</button>
+      </div>
+    </div>
+  `).join("");
+
+  listEl.querySelectorAll("[data-edit-cal]").forEach((b) => {
+    b.onclick = () => {
+      const it = (state.data.calorieLogs || []).find((x) => x.id === b.dataset.editCal);
+      if (it) openManualFoodEditor(it);
+    };
+  });
+  listEl.querySelectorAll("[data-del-cal]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const idx = (state.data.calorieLogs || []).findIndex((x) => x.id === b.dataset.delCal);
+      if (idx === -1) return;
+      const [rem] = state.data.calorieLogs.splice(idx, 1);
+      moveToTrash("calorieLog", `אוכל: ${rem.name} (${rem.calories} קק״ל)`, rem);
+      saveData("🗑️ הוסר מיומן הקלוריות");
+      renderCalorieTracker();
+    });
+  });
+}
+
+function openManualFoodEditor(existing = null) {
+  openEditorModal({
+    title: existing ? "✏️ עריכת רשומת אוכל" : "✍️ הוספת מאכל ידנית ליומן",
+    fields: [
+      { name: "meal", label: "ארוחה", type: "select", options: ["בוקר", "צהריים", "ערב", "ביניים"], value: existing?.meal || $("aiFoodMealSelect")?.value || "צהריים" },
+      { name: "name", label: "שם המנה / האוכל", value: existing?.name || "", required: true },
+      { name: "calories", label: "קלוריות (קק״ל)", type: "number", value: existing?.calories ?? 350, required: true },
+      { name: "protein", label: "חלבון (גרם)", type: "number", value: existing?.protein ?? 25 },
+      { name: "carbs", label: "פחמימות (גרם)", type: "number", value: existing?.carbs ?? 35 },
+      { name: "fat", label: "שומנים (גרם)", type: "number", value: existing?.fat ?? 10 },
+      { name: "fiber", label: "סיבים (גרם)", type: "number", value: existing?.fiber ?? 5 },
+      { name: "tip", label: "הערה / פירוט (אופציונלי)", value: existing?.tip || "" }
+    ],
+    onSave: (v) => {
+      const rec = {
+        date: existing?.date || state.calorieDate || todayIso(),
+        meal: v.meal,
+        name: v.name.trim(),
+        calories: Math.max(0, Number(v.calories) || 0),
+        protein: Math.max(0, Number(v.protein) || 0),
+        carbs: Math.max(0, Number(v.carbs) || 0),
+        fat: Math.max(0, Number(v.fat) || 0),
+        fiber: Math.max(0, Number(v.fiber) || 0),
+        tip: v.tip.trim()
+      };
+      state.data.calorieLogs = state.data.calorieLogs || [];
+      if (existing) Object.assign(existing, rec);
+      else state.data.calorieLogs.unshift({ id: uid("cal"), ...rec });
+      saveData("✅ נוסף למעקב הקלוריות");
+      renderCalorieTracker();
+    }
+  });
+}
+
+async function analyzeFoodWithAi(customText = null, customMeal = null) {
+  if (!requireAuthForEdit(() => {})) return;
+  const text = (customText !== null ? customText : $("aiFoodInput").value).trim();
+  const imgB64 = customText !== null ? null : state.pendingFoodImgBase64;
+  if (!text && !imgB64) {
+    showToast("כתוב מה אכלת או העלה תמונה של המנה", true);
+    return;
+  }
+
+  const meal = customMeal || $("aiFoodMealSelect")?.value || "צהריים";
+  const targets = getNutritionTargets();
+  const btn = $("aiFoodAnalyzeBtn");
+  const statusEl = $("aiFoodStatus");
+  btn.disabled = true;
+  statusEl.textContent = imgB64 ? "📸 מנתח את תמונת האוכל ומחשב קלוריות ומאקרו..." : "✨ מחשב קלוריות, מאקרו ופירוט רכיבים עם AI...";
+
+  const sysPrompt = `אתה תזונאי קליני מומחה לישראל. חשב בצורה מדויקת וריאלית קלוריות, חלבון, פחמימות, שומנים וסיבים לפי נתוני USDA ומוצרים ישראליים נפוצים.
+החזר JSON תקין בלבד (ללא markdown וללא טקסט מסביב) במבנה:
+{"name":"שם תמציתי של הארוחה","calories":450,"protein":32,"carbs":40,"fat":16,"fiber":7,"healthScore":8,"breakdown":"פירוט קצר של כל רכיב והקלוריות שלו","tip":"המלצה קצרה ומעשית בעברית מותאמת למטרה"}`;
+
+  const userPrompt = `מטרת המשתמש: ${targets.goalLabel} (יעד יומי: ${targets.calories} קק״ל, ${targets.protein} ג׳ חלבון).
+ארוחה: ${meal}.
+תיאור האוכל: ${text || "זהה את כל המרכיבים והכמויות המשוערות מתוך התמונה המצורפת."}`;
+
+  try {
+    const { text: rawOut, engine } = await runNutritionAi(sysPrompt, userPrompt, { imageBase64: imgB64 });
+    const parsed = extractAiJson(rawOut);
+    state.data.calorieLogs = state.data.calorieLogs || [];
+    state.data.calorieLogs.unshift({
+      id: uid("cal"),
+      date: state.calorieDate || todayIso(),
+      meal,
+      name: String(parsed.name || text || "ארוחה מצולמת").trim(),
+      calories: Math.max(0, Math.round(Number(parsed.calories) || 0)),
+      protein: Math.max(0, Math.round(Number(parsed.protein) || 0)),
+      carbs: Math.max(0, Math.round(Number(parsed.carbs) || 0)),
+      fat: Math.max(0, Math.round(Number(parsed.fat) || 0)),
+      fiber: Math.max(0, Math.round(Number(parsed.fiber) || 0)),
+      healthScore: Math.max(1, Math.min(10, Math.round(Number(parsed.healthScore) || 8))),
+      breakdown: String(parsed.breakdown || "").trim(),
+      tip: String(parsed.tip || "").trim()
+    });
+    if (customText === null) {
+      $("aiFoodInput").value = "";
+      clearPendingFoodImage();
+    }
+    statusEl.textContent = `✅ נותח והוסף למעקב (${engine})`;
+    saveData(`🔥 נוסף: ${parsed.name || "מנה"} (${Math.round(Number(parsed.calories) || 0)} קק״ל)`);
+    renderCalorieTracker();
+  } catch (err) {
+    statusEl.textContent = "";
+    showToast(`❌ ${err.message}`, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function analyzeDayWithAi() {
+  const targets = getNutritionTargets();
+  const dateStr = state.calorieDate || todayIso();
+  const logs = (state.data.calorieLogs || []).filter((x) => x.date === dateStr);
+  const totals = logs.reduce((a, it) => ({
+    calories: a.calories + (Number(it.calories) || 0),
+    protein: a.protein + (Number(it.protein) || 0),
+    carbs: a.carbs + (Number(it.carbs) || 0),
+    fat: a.fat + (Number(it.fat) || 0)
+  }), { calories: 0, protein: 0, carbs: 0, fat: 0 });
+
+  const btn = $("aiAnalyzeDayBtn");
+  const box = $("aiDayAdviceBox");
+  btn.disabled = true;
+  box.hidden = false;
+  box.textContent = "🧠 מנתח את מה שאכלת היום מול היעדים שלך...";
+
+  const sysPrompt = `אתה תזונאי קליני רגוע ותומך. כתוב בעברית תמציתית וברורה (עד 6 שורות):
+1) סיכום קצר של האיזון עד עכשיו.
+2) מה בדיוק חסר להשלמת היעד (קלוריות / חלבון / ירקות).
+3) 2 הצעות פשוטות ומדויקות לארוחה הבאה שמתאימות להעדפות המשתמש.`;
+
+  const eatenTxt = logs.length ? logs.map((l) => `${l.meal}: ${l.name} (${l.calories} קק״ל, ${l.protein}ג׳ חלבון)`).join(" | ") : "עדיין לא נאכל כלום היום.";
+  const userPrompt = `יעד יומי (${targets.goalLabel}): ${targets.calories} קק״ל, חלבון ${targets.protein}ג׳, פחמימה ${targets.carbs}ג׳, שומן ${targets.fat}ג׳.
+העדפות: ${targets.dietPrefs || "ללא הגבלה"}.
+נאכל עד כה (${dateStr}): ${totals.calories} קק״ל, חלבון ${totals.protein}ג׳, פחמימה ${totals.carbs}ג׳, שומן ${totals.fat}ג׳.
+פירוט: ${eatenTxt}`;
+
+  try {
+    const { text, engine } = await runNutritionAi(sysPrompt, userPrompt);
+    box.innerHTML = `<strong>🧠 המלצת תזונאי AI (${escapeHtml(engine)}):</strong><div style="white-space:pre-line;margin-top:5px;">${escapeHtml(text)}</div>`;
+  } catch (err) {
+    box.textContent = `❌ ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function generateAiMealPlan() {
+  if (!requireAuthForEdit(() => {})) return;
+  const targets = getNutritionTargets();
+  const focus = ($("aiPlanFocusInput")?.value || "").trim();
+  const btn = $("aiPlanGenerateBtn");
+  const statusEl = $("aiPlanStatus");
+  btn.disabled = true;
+  statusEl.textContent = "✨ בונה עבורך תפריט יומי מפורט ומכויל למטרה...";
+
+  const sysPrompt = `אתה תזונאי קליני ישראלי. בנה תפריט יומי מלא, מגוון, טעים ומדויק שמתאים למוצרים זמינים בישראל ומגיע קרוב מאוד ליעד הקלורי וליעד החלבון.
+החזר JSON תקין בלבד (ללא markdown) במבנה:
+{"title":"כותרת קצרה לתפריט","summary":"משפט קצר למה התפריט מתאים למטרה","totalCalories":2200,"totalProtein":140,"totalCarbs":220,"totalFat":70,"meals":[{"meal":"בוקר","name":"שם המנה","portions":"כמויות מדויקות בגרמים/כפות","calories":500,"protein":35,"carbs":50,"fat":16,"fiber":8}]}`;
+
+  const userPrompt = `מטרה: ${targets.goalLabel}.
+יעד יומי מדויק: ${targets.calories} קק״ל | חלבון: ${targets.protein} ג׳ | פחמימות: ${targets.carbs} ג׳ | שומן: ${targets.fat} ג׳ | סיבים: ${targets.fiber} ג׳.
+העדפות כלליות: ${targets.dietPrefs || "אוכל ביתי מאוזן ונגיש"}.
+דגש מיוחד לתפריט זה: ${focus || "תפריט יום רגיל מאוזן וקל להכנה (4 ארוחות: בוקר, צהריים, ביניים, ערב)"}.`;
+
+  try {
+    const { text, engine } = await runNutritionAi(sysPrompt, userPrompt);
+    const parsed = extractAiJson(text);
+    if (!Array.isArray(parsed.meals) || !parsed.meals.length) throw new Error("התפריט שהתקבל ריק");
+    state.data.aiMealPlans = state.data.aiMealPlans || [];
+    state.data.aiMealPlans.unshift({
+      id: uid("plan"),
+      createdAt: todayIso(),
+      engine,
+      goalLabel: targets.goalLabel,
+      title: String(parsed.title || `תפריט ${targets.goalLabel}`).trim(),
+      summary: String(parsed.summary || "").trim(),
+      totalCalories: Math.round(Number(parsed.totalCalories) || parsed.meals.reduce((s, x) => s + (Number(x.calories) || 0), 0)),
+      totalProtein: Math.round(Number(parsed.totalProtein) || parsed.meals.reduce((s, x) => s + (Number(x.protein) || 0), 0)),
+      totalCarbs: Math.round(Number(parsed.totalCarbs) || parsed.meals.reduce((s, x) => s + (Number(x.carbs) || 0), 0)),
+      totalFat: Math.round(Number(parsed.totalFat) || parsed.meals.reduce((s, x) => s + (Number(x.fat) || 0), 0)),
+      meals: parsed.meals.map((m) => ({
+        meal: String(m.meal || "ארוחה"),
+        name: String(m.name || "מנה"),
+        portions: String(m.portions || ""),
+        calories: Math.round(Number(m.calories) || 0),
+        protein: Math.round(Number(m.protein) || 0),
+        carbs: Math.round(Number(m.carbs) || 0),
+        fat: Math.round(Number(m.fat) || 0),
+        fiber: Math.round(Number(m.fiber) || 0)
+      }))
+    });
+    if ($("aiPlanFocusInput")) $("aiPlanFocusInput").value = "";
+    statusEl.textContent = `✅ תפריט חדש נוצר ונשמר (${engine})`;
+    saveData("✨ תפריט יומי מותאם נוצר ונשמר!");
+    renderSavedMealPlans();
+  } catch (err) {
+    statusEl.textContent = "";
+    showToast(`❌ ${err.message}`, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderSavedMealPlans() {
+  const host = $("aiMealPlansList");
+  if (!host) return;
+  const plans = state.data.aiMealPlans || [];
+  if (!plans.length) {
+    host.innerHTML = `<div style="font-size:0.86rem;color:var(--text-muted);text-align:center;padding:8px 0;">לחץ "✨ צור לי תפריט מותאם אישית" כדי לקבל תפריט יומי מדויק לפי היעד הקלורי שלך.</div>`;
+    return;
+  }
+
+  host.innerHTML = plans.map((pl) => `
+    <div class="meal-plan-card">
+      <div class="card-head" style="margin-bottom:6px;">
+        <div>
+          <div class="card-title-row">
+            <h4 class="card-title">${escapeHtml(pl.title)}</h4>
+            <span class="tag-pill warm">🔥 ${pl.totalCalories} קק״ל</span>
+            <span class="tag-pill">חלבון ${pl.totalProtein}ג׳</span>
+            <span class="tag-pill blue">${escapeHtml(pl.createdAt || "")}</span>
+          </div>
+          ${pl.summary ? `<p class="card-subtitle">${escapeHtml(pl.summary)}</p>` : ""}
+        </div>
+        <button type="button" class="btn btn-xs btn-danger" data-del-plan="${escapeHtml(pl.id)}" title="מחק תפריט">🗑️</button>
+      </div>
+      ${(pl.meals || []).map((m, idx) => `
+        <div class="meal-plan-item">
+          <div style="flex:1;min-width:200px;">
+            <span class="tag-pill" style="margin-left:5px;">${escapeHtml(m.meal)}</span>
+            <strong>${escapeHtml(m.name)}</strong>
+            <div style="font-size:0.84rem;color:var(--text-muted);margin-top:3px;">${escapeHtml(m.portions)}</div>
+            <div class="food-log-macros">
+              <span class="tag-pill warm">${m.calories} קק״ל</span>
+              <span class="tag-pill">חלבון ${m.protein}ג׳</span>
+              <span class="tag-pill blue">פחמימה ${m.carbs}ג׳</span>
+              <span class="tag-pill">שומן ${m.fat}ג׳</span>
+            </div>
+          </div>
+          <button type="button" class="btn btn-xs btn-soft" data-log-plan-meal="${escapeHtml(pl.id)}::${idx}">➕ אכלתי</button>
+        </div>
+      `).join("")}
+    </div>
+  `).join("");
+
+  host.querySelectorAll("[data-del-plan]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const idx = plans.findIndex((p) => p.id === b.dataset.delPlan);
+      if (idx === -1) return;
+      const [rem] = plans.splice(idx, 1);
+      moveToTrash("mealPlan", `תפריט: ${rem.title}`, rem);
+      saveData("🗑️ התפריט הועבר לסל");
+      renderSavedMealPlans();
+    });
+  });
+
+  host.querySelectorAll("[data-log-plan-meal]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const [pid, mIdx] = b.dataset.logPlanMeal.split("::");
+      const pl = plans.find((p) => p.id === pid);
+      const m = pl?.meals?.[Number(mIdx)];
+      if (!m) return;
+      state.data.calorieLogs = state.data.calorieLogs || [];
+      state.data.calorieLogs.unshift({
+        id: uid("cal"),
+        date: state.calorieDate || todayIso(),
+        meal: m.meal,
+        name: m.name,
+        calories: m.calories,
+        protein: m.protein,
+        carbs: m.carbs,
+        fat: m.fat,
+        fiber: m.fiber || 0,
+        breakdown: m.portions,
+        tip: "נוסף מתפריט ה-AI האישי"
+      });
+      saveData(`✅ "${m.name}" נוסף ליומן הקלוריות!`);
+      renderCalorieTracker();
+    });
+  });
+}
+
+function clearPendingFoodImage() {
+  state.pendingFoodImgBase64 = null;
+  if ($("aiFoodImgPreview")) $("aiFoodImgPreview").src = "";
+  if ($("aiFoodImgPreviewWrap")) $("aiFoodImgPreviewWrap").hidden = true;
+  if ($("aiFoodImgInput")) $("aiFoodImgInput").value = "";
 }
 
 function renderNutrition() {
-  $("calcWeightInput").value = state.data.meta.userWeightKg || 75;
-  $("calcActivitySelect").value = state.data.meta.activityLevel || "strength";
+  const m = state.data.meta;
+  $("calcWeightInput").value = m.userWeightKg || 75;
+  $("calcHeightInput").value = m.userHeightCm || 175;
+  $("calcAgeInput").value = m.userAge || 29;
+  $("calcGenderSelect").value = m.userGender || "male";
+  $("calcActivitySelect").value = m.activityLevel || "strength";
+  $("calcGoalSelect").value = m.userGoal || "maintain";
+  $("calcDietPrefsInput").value = m.dietPrefs || "";
   updateNutritionCalc();
+  renderSavedMealPlans();
 
   const principles = state.data.nutrition.principles || [];
   const pList = $("nutritionPrinciplesList");
@@ -1039,8 +1597,8 @@ function renderNutrition() {
   const meals = ["הכל", ...new Set(recipes.map((r) => r.meal).filter(Boolean))];
   if (!meals.includes(state.activeRecipeMeal)) state.activeRecipeMeal = "הכל";
   const rPills = $("recipeFilterPills");
-  rPills.innerHTML = meals.map((m) => `
-    <button type="button" class="filter-pill ${m === state.activeRecipeMeal ? "active" : ""}" data-rmeal="${escapeHtml(m)}">${escapeHtml(m)}</button>
+  rPills.innerHTML = meals.map((ml) => `
+    <button type="button" class="filter-pill ${ml === state.activeRecipeMeal ? "active" : ""}" data-rmeal="${escapeHtml(ml)}">${escapeHtml(ml)}</button>
   `).join("");
   rPills.querySelectorAll("[data-rmeal]").forEach((b) => {
     b.onclick = () => { state.activeRecipeMeal = b.dataset.rmeal; renderNutrition(); };
@@ -1057,9 +1615,12 @@ function renderNutrition() {
             <span class="tag-pill">${escapeHtml(r.meal)}</span>
             ${r.protein ? `<span class="tag-pill warm">חלבון: ${escapeHtml(r.protein)}</span>` : ""}
           </div>
-          <div class="edit-controls">
-            <button type="button" class="btn btn-xs" data-edit-rec="${escapeHtml(r.id)}">✏️</button>
-            <button type="button" class="btn btn-xs btn-danger" data-del-rec="${escapeHtml(r.id)}">🗑️</button>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-xs btn-soft" data-eat-rec="${escapeHtml(r.id)}" title="חשב קלוריות ב-AI והוסף ליומן היום">➕ אכלתי</button>
+            <div class="edit-controls">
+              <button type="button" class="btn btn-xs" data-edit-rec="${escapeHtml(r.id)}">✏️</button>
+              <button type="button" class="btn btn-xs btn-danger" data-del-rec="${escapeHtml(r.id)}">🗑️</button>
+            </div>
           </div>
         </div>
         <p style="margin:0 0 6px;font-size:0.9rem;"><strong>רכיבים:</strong> ${escapeHtml(r.ingredients)}</p>
@@ -1067,6 +1628,12 @@ function renderNutrition() {
       </article>
     `).join("");
 
+  rGrid.querySelectorAll("[data-eat-rec]").forEach((b) => {
+    b.onclick = () => {
+      const r = recipes.find((x) => x.id === b.dataset.eatRec);
+      if (r) analyzeFoodWithAi(`${r.title}: ${r.ingredients}`, r.meal);
+    };
+  });
   rGrid.querySelectorAll("[data-edit-rec]").forEach((b) => {
     b.onclick = () => { const r = recipes.find((x) => x.id === b.dataset.editRec); if (r) openRecipeEditor(r); };
   });
@@ -2108,10 +2675,60 @@ function bindEvents() {
   });
   $("addCheckupBtn").onclick = () => openCheckupEditor(null);
 
-  // Nutrition calc
-  $("calcWeightInput").addEventListener("input", () => { updateNutritionCalc(); saveData("", { allowGuestLocal: true }); });
-  $("calcActivitySelect").addEventListener("change", () => { updateNutritionCalc(); saveData("", { allowGuestLocal: true }); });
+  // Nutrition profile, calorie tracker & AI events
+  ["calcWeightInput", "calcHeightInput", "calcAgeInput", "calcDietPrefsInput"].forEach((id) => {
+    $(id)?.addEventListener("input", () => { updateNutritionCalc(); saveData("", { allowGuestLocal: true }); });
+  });
+  ["calcGenderSelect", "calcActivitySelect", "calcGoalSelect"].forEach((id) => {
+    $(id)?.addEventListener("change", () => { updateNutritionCalc(); saveData("", { allowGuestLocal: true }); });
+  });
 
+  $("calorieDateInput").onchange = (e) => { state.calorieDate = e.target.value || todayIso(); renderCalorieTracker(); };
+  $("calTodayBtn").onclick = () => { state.calorieDate = todayIso(); renderCalorieTracker(); };
+  $("calPrevDayBtn").onclick = () => { state.calorieDate = shiftIsoDate(state.calorieDate || todayIso(), -1); renderCalorieTracker(); };
+  $("calNextDayBtn").onclick = () => { state.calorieDate = shiftIsoDate(state.calorieDate || todayIso(), 1); renderCalorieTracker(); };
+
+  $("aiFoodAnalyzeBtn").onclick = () => analyzeFoodWithAi();
+  $("aiAnalyzeDayBtn").onclick = analyzeDayWithAi;
+  $("manualFoodAddBtn").onclick = () => openManualFoodEditor(null);
+  $("aiPlanGenerateBtn").onclick = generateAiMealPlan;
+  $("openAiSettingsQuickBtn").onclick = () => { updateAuthAndScopeUi(); populateAiCfgUi(); openModal("cloudModal"); };
+
+  $("aiFoodImgBtn").onclick = () => $("aiFoodImgInput").click();
+  $("aiFoodImgClearBtn").onclick = clearPendingFoodImage;
+  $("aiFoodImgInput").onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImage(file, 960);
+      state.pendingFoodImgBase64 = dataUrl.split(",")[1] || null;
+      $("aiFoodImgPreview").src = dataUrl;
+      $("aiFoodImgPreviewWrap").hidden = false;
+    } catch {
+      showToast("❌ שגיאה בעיבוד תמונת האוכל", true);
+    } finally {
+      e.target.value = "";
+    }
+  };
+
+  $("aiSaveCfgBtn").onclick = () => {
+    saveAiCfgFromUi();
+    showToast("✅ הגדרות ומפתחות AI נשמרו בדפדפן");
+  };
+  $("aiTestCfgBtn").onclick = async () => {
+    saveAiCfgFromUi();
+    const out = $("aiTestResult");
+    out.textContent = "⏳ בודק חיבור...";
+    out.style.color = "var(--text-muted)";
+    try {
+      const { engine } = await runNutritionAi("החזר JSON בלבד.", 'החזר: {"ok":true}');
+      out.textContent = `✅ עובד דרך ${engine}`;
+      out.style.color = "var(--accent)";
+    } catch (err) {
+      out.textContent = `❌ ${err.message}`;
+      out.style.color = "var(--danger)";
+    }
+  };
   // Journal & Pain
   $("journalForm").onsubmit = (e) => {
     e.preventDefault();
@@ -2146,7 +2763,7 @@ function bindEvents() {
   // Modals (desktop + mobile triggers)
   const openAudit = () => { renderAuditModal(); openModal("auditModal"); };
   const openTrash = () => { renderTrashModal(); openModal("trashModal"); };
-  const openCloud = () => { updateAuthAndScopeUi(); openModal("cloudModal"); };
+  const openCloud = () => { updateAuthAndScopeUi(); populateAiCfgUi(); openModal("cloudModal"); };
   $("openAuditBtn").onclick = openAudit;
   $("mOpenAuditBtn").onclick = openAudit;
   $("openTrashBtn").onclick = openTrash;
