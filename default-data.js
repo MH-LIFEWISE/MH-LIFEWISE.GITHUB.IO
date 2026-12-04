@@ -16,7 +16,12 @@ export const DEFAULT_LIFE_DATA = {
     "waterGoalCups": 10,
     "cupMl": 250,
     "userWeightKg": 75,
+    "userHeightCm": 175,
+    "userAge": 29,
+    "userGender": "male",
     "activityLevel": "strength",
+    "userGoal": "maintain",
+    "dietPrefs": "אוכל ביתי נקי, עשיר בחלבון, מהיר להכנה",
     "driveExercisesUrl": "https://drive.google.com/drive/folders/13hLLm2r8u8H86FQb29R2UeA1sxkJsPwS?usp=sharing",
     "driveMotivationUrl": "https://drive.google.com/drive/folders/1ky3kWU4x22SAiYp_edVAhvoy96t0IX3j?usp=sharing"
   },
@@ -1182,6 +1187,8 @@ export const DEFAULT_LIFE_DATA = {
   ],
   "journalEntries": [],
   "painLogs": [],
+  "calorieLogs": [],
+  "aiMealPlans": [],
   "trash": [],
   "scientificAudit": [
     {
