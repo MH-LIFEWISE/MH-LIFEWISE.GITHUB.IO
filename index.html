@@ -267,24 +267,58 @@
         </div>
       </div>
 
+      <!-- 1. מחשבון יעדי קלוריות ומאקרו אישי + עקרונות -->
       <div class="grid-2" style="margin-bottom:18px;">
         <div class="card">
           <div class="card-head">
-            <h3 class="card-title">🧮 מחשבון חלבון ומים אישי (מבוסס ISSN)</h3>
+            <h3 class="card-title">🧮 יעדי קלוריות, מאקרו ומים אישיים (מבוסס מדע)</h3>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label for="calcWeightInput">משקל גוף (ק״ג)</label>
-              <input type="number" id="calcWeightInput" class="input-field" min="35" max="200" step="1">
+              <label for="calcWeightInput">משקל (ק״ג)</label>
+              <input type="number" id="calcWeightInput" class="input-field" min="35" max="220" step="0.5">
             </div>
+            <div class="form-group">
+              <label for="calcHeightInput">גובה (ס״מ)</label>
+              <input type="number" id="calcHeightInput" class="input-field" min="120" max="230" step="1">
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="calcAgeInput">גיל</label>
+              <input type="number" id="calcAgeInput" class="input-field" min="14" max="110" step="1">
+            </div>
+            <div class="form-group">
+              <label for="calcGenderSelect">מין</label>
+              <select id="calcGenderSelect" class="input-field">
+                <option value="male">זכר</option>
+                <option value="female">נקבה</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
             <div class="form-group">
               <label for="calcActivitySelect">רמת פעילות</label>
               <select id="calcActivitySelect" class="input-field">
-                <option value="light">כללי / הליכות (1.2–1.5 ג׳/ק״ג)</option>
-                <option value="strength">אימוני כוח (1.6–2.0 ג׳/ק״ג)</option>
-                <option value="intense">אימון עצים / חיטוב (1.8–2.2 ג׳/ק״ג)</option>
+                <option value="sedentary">יושבני (מעט תנועה)</option>
+                <option value="light">קל (הליכות / 1–2 אימונים)</option>
+                <option value="strength">פעיל (כוח / 3–4 אימונים)</option>
+                <option value="intense">עצים (5+ אימונים / עבודה פיזית)</option>
               </select>
             </div>
+            <div class="form-group">
+              <label for="calcGoalSelect">המטרה שלי</label>
+              <select id="calcGoalSelect" class="input-field">
+                <option value="cut">🔥 חיטוב וירידה מתונה (-18%)</option>
+                <option value="recomp">⚖️ חיטוב עדין / שימור שריר (-10%)</option>
+                <option value="maintain">🌿 שמירה על משקל ובריאות (איזון)</option>
+                <option value="bulk">💪 עלייה נקייה במסת שריר (+12%)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:8px;">
+            <label for="calcDietPrefsInput">העדפות תזונה / מגבלות לתפריטי AI</label>
+            <input type="text" id="calcDietPrefsInput" class="input-field" placeholder="למשל: כשר, מהיר להכנה, ללא לקטוז, אוהב עוף/סלמון/עדשים...">
           </div>
           <div id="calcOutputBox" class="guide-note" style="margin-top:4px;"></div>
         </div>
@@ -296,6 +330,101 @@
           </div>
           <ul id="nutritionPrinciplesList" class="guide-points"></ul>
         </div>
+      </div>
+
+      <!-- 2. מעקב קלוריות יומי ובדיקת כל מאכל עם AI -->
+      <div class="card featured-workout" style="margin-bottom:18px;">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <h3 class="card-title">🔥 מעקב ובדיקת קלוריות חכם (בשילוב AI)</h3>
+              <span class="tag-pill warm" id="calSummaryBadge">0 / 0 קק״ל</span>
+            </div>
+            <p class="card-subtitle">כתוב בחופשיות כל מה שאכלת (או צלם את הצלחת) — ה-AI יחשב קלוריות, חלבון, פחמימות, שומנים, סיבים והמלצת איזון.</p>
+          </div>
+          <div class="cal-date-nav">
+            <button type="button" id="calPrevDayBtn" class="btn btn-xs" title="יום קודם">‹</button>
+            <input type="date" id="calorieDateInput" class="input-field cal-date-input">
+            <button type="button" id="calNextDayBtn" class="btn btn-xs" title="יום הבא">›</button>
+            <button type="button" id="calTodayBtn" class="btn btn-xs btn-soft">היום</button>
+          </div>
+        </div>
+
+        <!-- פסי התקדמות קלוריות ומאקרו -->
+        <div class="cal-progress-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.86rem;margin-bottom:6px;flex-wrap:wrap;gap:6px;">
+            <strong id="calProgressMainLabel">נאכלו 0 קק״ל</strong>
+            <span id="calRemainingLabel" style="color:var(--accent);font-weight:700;">נותרו 0 קק״ל ליעד</span>
+          </div>
+          <div class="progress-track" style="height:10px;"><div class="progress-fill" id="calProgressBar" style="width:0%"></div></div>
+          <div id="macroBarsWrap" class="macro-bars-grid"></div>
+        </div>
+
+        <!-- הזנת אוכל ל-AI / צילום מנה / ידני -->
+        <div class="ai-food-composer">
+          <div class="form-row" style="margin-bottom:8px;">
+            <div class="form-group" style="margin-bottom:0;">
+              <label for="aiFoodMealSelect">שיוך לארוחה</label>
+              <select id="aiFoodMealSelect" class="input-field">
+                <option value="בוקר">🌅 בוקר</option>
+                <option value="צהריים">☀️ צהריים</option>
+                <option value="ערב">🌙 ערב</option>
+                <option value="ביניים">🍎 ביניים / נשנוש</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin-bottom:0;display:flex;align-items:flex-end;gap:6px;flex-wrap:wrap;">
+              <button type="button" id="aiFoodImgBtn" class="btn btn-sm btn-soft" style="flex:1;">📸 צלם / העלה תמונת אוכל</button>
+              <button type="button" id="manualFoodAddBtn" class="btn btn-sm" style="flex:1;">✍️ הזנה ידנית</button>
+              <input type="file" id="aiFoodImgInput" accept="image/*" hidden>
+            </div>
+          </div>
+
+          <div id="aiFoodImgPreviewWrap" class="food-img-preview-wrap" hidden>
+            <img id="aiFoodImgPreview" src="" alt="תצוגה מקדימה של האוכל">
+            <div style="flex:1;font-size:0.83rem;color:var(--text-muted);">
+              <strong>📸 תמונה מוכנה לפענוח ב-AI (Gemini Vision)</strong><br>
+              אפשר להוסיף למטה פרטים (כמו משקל או רוטב) או ללחוץ מיד על "נתח והוסף".
+            </div>
+            <button type="button" id="aiFoodImgClearBtn" class="btn btn-xs btn-danger">✕ הסר</button>
+          </div>
+
+          <div class="form-group" style="margin-bottom:8px;">
+            <label for="aiFoodInput">מה אכלת? (טקסט חופשי מפורט — ככל שתדייק בכמות, החישוב יהיה מדויק יותר)</label>
+            <textarea id="aiFoodInput" rows="2" class="input-field" placeholder="לדוגמה: 150 גרם חזה עוף צלוי, כוס אורז בסמטי מבושל, סלט ירקות עם כף שמן זית וטחינה..."></textarea>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" id="aiFoodAnalyzeBtn" class="btn btn-sm btn-primary">✨ נתח אוכל עם AI והוסף למעקב</button>
+            <button type="button" id="aiAnalyzeDayBtn" class="btn btn-sm btn-warm">🧠 נתח את היום והמלץ מה לאכול בהמשך</button>
+            <button type="button" id="openAiSettingsQuickBtn" class="btn btn-xs">⚙️ מפתחות AI</button>
+          </div>
+          <div id="aiFoodStatus" style="font-size:0.83rem;color:var(--accent);margin-top:6px;"></div>
+        </div>
+
+        <div id="aiDayAdviceBox" class="guide-note" hidden></div>
+
+        <div class="section-bar" style="margin:14px 0 8px;">
+          <h4 style="margin:0;font-size:0.96rem;">📋 מה אכלתי בתאריך הנבחר</h4>
+        </div>
+        <div id="calorieLogList" class="check-list"></div>
+      </div>
+
+      <!-- 3. מחולל תפריטים יומי מותאם אישית ב-AI -->
+      <div class="card" style="margin-bottom:22px;">
+        <div class="card-head">
+          <div>
+            <div class="card-title-row">
+              <h3 class="card-title">🤖 מחולל תפריט יומי מדויק למטרה שלך (AI)</h3>
+            </div>
+            <p class="card-subtitle">בונה תפריט מלא (בוקר, צהריים, ערב וביניים) שמכויל בדיוק ליעד הקלורי, החלבון וההעדפות שלך.</p>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <input type="text" id="aiPlanFocusInput" class="input-field" style="flex:1;min-width:220px;" placeholder="בקשה מיוחדת לתפריט (אופציונלי): למשל יום אימון, מהיר לעבודה, עשיר בסלמון, צמחוני...">
+          <button type="button" id="aiPlanGenerateBtn" class="btn btn-sm btn-primary">✨ צור לי תפריט מותאם אישית</button>
+        </div>
+        <div id="aiPlanStatus" style="font-size:0.84rem;color:var(--accent);margin-bottom:8px;"></div>
+        <div id="aiMealPlansList" style="display:flex;flex-direction:column;gap:12px;"></div>
       </div>
 
       <div class="section-bar">
@@ -557,6 +686,42 @@
             </label>
             <button type="button" id="exportTxtBtn" class="btn btn-sm">📄 ייצוא ל-TXT קריא</button>
             <button type="button" id="resetDefaultsBtn" class="btn btn-sm btn-danger">↩️ איפוס לברירת מחדל</button>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:14px;">
+          <h4 style="margin:0 0 6px;">✨ הגדרות מנוע AI (לקלוריות, צילום אוכל ותפריטים)</h4>
+          <p style="margin:0 0 10px;font-size:0.83rem;color:var(--text-muted);">
+            המפתחות נשמרים בדפדפן הנוכחי בלבד (לעולם לא עולים לענן הציבורי). מפתח חינמי של <strong>Google Gemini</strong> מאפשר גם לנתח <strong>צילומי צלחות אוכל</strong>! בלי מפתח המערכת תשתמש במנוע טקסט חינמי אוטומטי.
+          </p>
+          <div class="form-group">
+            <label for="aiProviderSelect">מנוע AI מועדף (עם גיבוי אוטומטי)</label>
+            <select id="aiProviderSelect" class="input-field">
+              <option value="auto">🔄 אוטומטי (מנסה Gemini ← Groq ← OpenRouter ← חינמי)</option>
+              <option value="gemini">🔹 Google Gemini (מומלץ • תומך בצילומי אוכל!)</option>
+              <option value="groq">⚡ Groq — Llama 3.3 (מהיר מאוד)</option>
+              <option value="openrouter">🌐 OpenRouter (מודלים חינמיים)</option>
+              <option value="free">🆓 חינמי ללא מפתח (טקסט בלבד)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="aiKeyGemini">🔹 Gemini API Key (<a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>)</label>
+              <input type="password" id="aiKeyGemini" class="input-field" dir="ltr" placeholder="AIza...">
+            </div>
+            <div class="form-group">
+              <label for="aiKeyGroq">⚡ Groq API Key (<a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>)</label>
+              <input type="password" id="aiKeyGroq" class="input-field" dir="ltr" placeholder="gsk_...">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="aiKeyOpenRouter">🌐 OpenRouter API Key (<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>)</label>
+            <input type="password" id="aiKeyOpenRouter" class="input-field" dir="ltr" placeholder="sk-or-...">
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" id="aiSaveCfgBtn" class="btn btn-sm btn-primary">💾 שמור מפתחות AI</button>
+            <button type="button" id="aiTestCfgBtn" class="btn btn-sm btn-soft">🔍 בדוק חיבור AI</button>
+            <span id="aiTestResult" style="font-size:0.83rem;font-weight:700;"></span>
           </div>
         </div>
 
