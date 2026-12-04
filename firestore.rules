@@ -1,0 +1,27 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == "meirhadad74@gmail.com" ||
+        request.auth.token.email == "meirhadad75@gmail.com"
+      );
+    }
+
+    // האתר הכללי (תבנית הבסיס לכל מבקר ומשתמש חדש): כולם קוראים, רק אדמין עורך
+    match /lifeOsGlobal/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // מרחב אישי לכל משתמש מחובר עם Google:
+    // כל משתמש עורך ושומר את האתר שלו בלבד; אדמין יכול לצפות ולערוך עבור עצמו ועבור אחרים
+    match /lifeOsUsers/{uid} {
+      allow read, write: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+    }
+  }
+}
