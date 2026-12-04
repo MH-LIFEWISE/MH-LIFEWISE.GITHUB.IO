@@ -353,7 +353,16 @@
     <button type="button" data-tab="journal"><span>📓</span><span>יומן</span></button>
   </nav>
 
-  <button type="button" id="scrollTopBtn" title="חזרה למעלה" aria-label="חזרה למעלה">⬆️</button>
+  <!-- Smart Scroll Up / Down Dock -->
+  <div class="scroll-dock is-hidden" id="scroll-dock" aria-label="ניווט מהיר בדף">
+    <button type="button" class="scroll-btn" id="scroll-top-btn" title="גלילה לראש הדף" aria-label="גלילה לראש הדף">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"/></svg>
+    </button>
+    <span class="scroll-dock-divider" id="scroll-dock-divider" aria-hidden="true"></span>
+    <button type="button" class="scroll-btn" id="scroll-bottom-btn" title="גלילה לתחתית הדף" aria-label="גלילה לתחתית הדף">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+  </div>
 
   <!-- Universal Editor Modal -->
   <div class="modal-backdrop" id="editorModal" role="dialog" aria-modal="true">
