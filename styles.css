@@ -423,14 +423,41 @@ body.light-mode .mobile-nav { background: rgba(255, 255, 255, 0.95); }
 .mobile-nav button span:first-child { font-size: 1.15rem; }
 .mobile-nav button.active { color: var(--accent); background: rgba(56, 189, 248, 0.12); }
 
-/* Scroll Top Button */
-#scrollTopBtn {
-  position: fixed; bottom: 82px; left: 16px; z-index: 950;
-  width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(56, 189, 248, 0.45);
-  background: var(--surface-solid); color: var(--accent); font-size: 1.1rem;
-  box-shadow: var(--shadow-md); opacity: 0; pointer-events: none; transition: all 0.22s ease;
+/* Smart Scroll Up / Down Dock */
+.scroll-dock {
+  position: fixed; bottom: 20px; right: 12px; z-index: 950; opacity: 0.84;
+  display: flex; flex-direction: column; align-items: center;
+  background: rgba(15, 23, 42, 0.9);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(56, 189, 248, 0.5);
+  border-radius: 999px; padding: 5px; gap: 3px;
+  box-shadow: var(--shadow-md);
+  transition: opacity 0.25s ease, transform 0.25s ease;
 }
-#scrollTopBtn.show { opacity: 1; pointer-events: auto; }
+body.light-mode .scroll-dock {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(2, 132, 199, 0.45);
+}
+.scroll-dock:hover { opacity: 1; }
+.scroll-dock.is-hidden { opacity: 0; pointer-events: none; transform: translateY(10px); }
+
+.scroll-btn {
+  width: 40px; height: 40px; border-radius: 50%; border: none;
+  background: transparent; color: #7DD3FC;
+  display: flex; align-items: center; justify-content: center;
+  transition: background var(--transition), color var(--transition), transform var(--transition);
+}
+body.light-mode .scroll-btn { color: var(--accent); }
+.scroll-btn:hover { background: var(--accent); color: #070B14; transform: scale(1.06); }
+body.light-mode .scroll-btn:hover { color: #FFFFFF; }
+.scroll-btn[hidden], .scroll-dock-divider[hidden] { display: none; }
+
+.scroll-dock-divider {
+  width: 22px; height: 1px; background: rgba(56, 189, 248, 0.35);
+}
+body:has(.modal-backdrop.open) .scroll-dock {
+  opacity: 0; pointer-events: none;
+}
 
 /* Toasts */
 #toastContainer {
@@ -460,4 +487,6 @@ body.light-mode .mobile-nav { background: rgba(255, 255, 255, 0.95); }
   .header-actions .hide-sm { display: none; }
   body { padding-bottom: 102px; }
   .exercise-table th:nth-child(4), .exercise-table td:nth-child(4) { display: none; }
+  .scroll-dock { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); right: 12px; padding: 4px; }
+  .scroll-btn { width: 36px; height: 36px; }
 }
