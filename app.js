@@ -196,7 +196,13 @@ function showToast(msg, isError = false, undoFn = null) {
 
 function openModal(id) { $(id)?.classList.add("open"); }
 function closeModal(id) { $(id)?.classList.remove("open"); }
+function closeVideoModal() {
+  closeModal("videoPlayerModal");
+  if ($("videoFrameWrap")) $("videoFrameWrap").innerHTML = "";
+}
+
 function closeAllModals() {
+  closeVideoModal();
   document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
 }
 
@@ -639,7 +645,11 @@ function stopBreathing() {
   state.breathRunning = false;
   clearTimeout(state.breathTimerId);
   const orb = $("breathOrb");
-  if (orb) { orb.className = "breath-orb"; orb.textContent = "רוגע"; }
+  if (orb) {
+    orb.style.transition = "transform 0.35s ease, box-shadow 0.35s ease";
+    orb.className = "breath-orb";
+    orb.textContent = "רוגע";
+  }
   if ($("breathToggleBtn")) $("breathToggleBtn").textContent = "▶️ התחל נשימה";
   if ($("breathInstruction")) $("breathInstruction").textContent = "לחץ להתחלת נשימה מודעת";
 }
@@ -654,15 +664,35 @@ function startBreathing() {
     ...(parts[1] > 0 ? [{ name: "עצירה רגועה", cls: "hold", sec: parts[1] }] : []),
     { name: "נשיפה רכה וארוכה", cls: "exhale", sec: parts[2] }
   ];
+
+  // איפוס לנקודת פתיחה מכווצת לפני תחילת השאיפה הראשונה
+  const initOrb = $("breathOrb");
+  if (initOrb) {
+    initOrb.style.transition = "none";
+    initOrb.className = "breath-orb exhale";
+  }
+
   let pIdx = 0;
   const runStep = () => {
     if (!state.breathRunning) return;
     const step = phases[pIdx];
     const orb = $("breathOrb");
-    orb.className = `breath-orb ${step.cls}`;
     $("breathInstruction").textContent = step.name;
     let rem = step.sec;
     orb.textContent = String(rem);
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (!state.breathRunning) return;
+        if (step.cls === "hold") {
+          orb.style.transition = "box-shadow 0.4s ease";
+        } else {
+          orb.style.transition = `transform ${step.sec}s cubic-bezier(0.37, 0, 0.63, 1), box-shadow ${step.sec}s ease-in-out`;
+        }
+        orb.className = `breath-orb ${step.cls}`;
+      });
+    });
+
     const tick = () => {
       if (!state.breathRunning) return;
       rem--;
@@ -2779,8 +2809,78 @@ function bindEvents() {
   });
 
   document.querySelectorAll("[data-close-modal]").forEach((b) => { b.onclick = () => closeModal(b.dataset.closeModal); });
-  document.querySelectorAll(".modal-backdrop").forEach((m) => { m.onclick = (e) => { if (e.target === m) closeModal(m.id); }; });
+  document.querySelectorAll(".modal-backdrop").forEach((m) => {
+    m.onclick = (e) => {
+      if (e.target !== m) return;
+      if (m.id === "videoPlayerModal") closeVideoModal();
+      else closeModal(m.id);
+    };
+  });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAllModals(); });
+
+  // מנוע ניגון סרטוני הדרכה מובנה בתוך האתר (YouTube / קבצי וידאו)
+  let currentVideoState = { ytId: "", directUrl: "", rawUrl: "", title: "", useStandardDomain: false };
+
+  const parsePlayableVideo = (rawUrl) => {
+    try {
+      const u = new URL(rawUrl, location.href);
+      const host = u.hostname.replace(/^www\./i, "").toLowerCase();
+      let ytId = "";
+      if (host === "youtu.be") {
+        ytId = u.pathname.split("/").filter(Boolean)[0] || "";
+      } else if (host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com") {
+        if (u.pathname === "/watch") ytId = u.searchParams.get("v") || "";
+        else if (u.pathname.startsWith("/shorts/") || u.pathname.startsWith("/embed/")) {
+          ytId = u.pathname.split("/")[2] || "";
+        }
+      }
+      if (ytId && /^[a-zA-Z0-9_-]{6,20}$/.test(ytId)) {
+        return { kind: "youtube", ytId, rawUrl: u.toString() };
+      }
+      if (/\.(mp4|webm|ogg|mov)(\?|$)/i.test(u.pathname)) {
+        return { kind: "direct", directUrl: u.toString(), rawUrl: u.toString() };
+      }
+    } catch (_) {}
+    return null;
+  };
+
+  const mountInAppVideo = () => {
+    const wrap = $("videoFrameWrap");
+    if (!wrap) return;
+    if (currentVideoState.kind === "youtube") {
+      const domain = currentVideoState.useStandardDomain ? "https://www.youtube.com" : "https://www.youtube-nocookie.com";
+      wrap.innerHTML = `<iframe src="${domain}/embed/${encodeURIComponent(currentVideoState.ytId)}?autoplay=1&rel=0&modestbranding=1&playsinline=1" title="${escapeHtml(currentVideoState.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+    } else if (currentVideoState.kind === "direct") {
+      wrap.innerHTML = `<video src="${escapeHtml(currentVideoState.directUrl)}" controls autoplay playsinline></video>`;
+    }
+  };
+
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest("a[href]");
+    if (!link || link.id === "videoExternalFallbackLink") return;
+    const parsed = parsePlayableVideo(link.getAttribute("href") || "");
+    if (!parsed) return;
+
+    e.preventDefault();
+    const cardTitle = link.closest(".exercise-row")?.querySelector(".exercise-name")?.textContent
+      || link.closest(".card")?.querySelector(".card-title")?.textContent
+      || link.textContent.replace(/^▶️\s*/, "").trim();
+
+    currentVideoState = { ...parsed, title: cardTitle || "סרטון הדרכה", useStandardDomain: false };
+    $("videoModalTitle").textContent = `▶️ ${currentVideoState.title}`;
+    $("videoExternalFallbackLink").href = parsed.rawUrl;
+    $("switchVideoMirrorBtn").hidden = parsed.kind !== "youtube";
+    mountInAppVideo();
+    openModal("videoPlayerModal");
+  });
+
+  $("switchVideoMirrorBtn").onclick = () => {
+    currentVideoState.useStandardDomain = !currentVideoState.useStandardDomain;
+    mountInAppVideo();
+    showToast(currentVideoState.useStandardDomain ? "🔄 עבר לשרת YouTube רגיל" : "🔄 עבר לשרת YouTube ללא עוגיות");
+  };
+  $("closeVideoModalBtn").onclick = closeVideoModal;
+  $("footerCloseVideoBtn").onclick = closeVideoModal;
 
   // Backup / Import / Sync Global Updates / Reset
   $("exportJsonBtn").onclick = exportJson;
