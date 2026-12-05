@@ -44,6 +44,62 @@ function safeUrl(raw = "") {
   return `https://${s}`;
 }
 
+function parsePlayableVideoUrl(rawUrl = "") {
+  const clean = safeUrl(rawUrl);
+  if (!clean) return null;
+  try {
+    const u = new URL(clean, location.href);
+    const host = u.hostname.replace(/^www\./i, "").toLowerCase();
+    let ytId = "";
+    if (host === "youtu.be") {
+      ytId = u.pathname.split("/").filter(Boolean)[0] || "";
+    } else if (host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com") {
+      if (u.pathname === "/watch") ytId = u.searchParams.get("v") || "";
+      else if (u.pathname.startsWith("/shorts/") || u.pathname.startsWith("/embed/")) {
+        ytId = u.pathname.split("/")[2] || "";
+      }
+    }
+    if (ytId && /^[a-zA-Z0-9_-]{6,20}$/.test(ytId)) {
+      return { kind: "youtube", ytId, rawUrl: u.toString() };
+    }
+    if (/\.(mp4|webm|ogg|mov)(\?|$)/i.test(u.pathname)) {
+      return { kind: "direct", directUrl: u.toString(), rawUrl: u.toString() };
+    }
+  } catch (_) {}
+  return null;
+}
+
+function parseRestToSeconds(restStr = "") {
+  const s = String(restStr || "");
+  const m = s.match(/(\d+)/);
+  if (!m) return 60;
+  const val = Number(m[1]);
+  if (/דק/.test(s)) return Math.min(600, val * 60);
+  return Math.max(10, Math.min(300, val));
+}
+
+function playSoftChime() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    [523.25, 659.25, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      const t0 = ctx.currentTime + i * 0.14;
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.11, t0 + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.48);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.5);
+    });
+  } catch (_) {}
+}
+
 // =========================================================================
 // State
 // =========================================================================
@@ -71,6 +127,8 @@ const state = {
   timerInitial: 1500,
   timerRunning: false,
   timerIntervalId: null,
+  restLeftSec: 0,
+  restIntervalId: null,
   // Firebase Cloud
   fb: { app: null, auth: null, db: null, user: null, unsubGlobal: null, unsubDoc: null, mod: null },
   cloudSaveTimer: null,
@@ -99,6 +157,21 @@ function mergeWithDefaults(parsed) {
     const lonWk = base.workouts.find((w) => w.id === "w-longevity-express");
     if (lonWk) merged.workouts = [deepClone(lonWk), ...(merged.workouts || [])];
   }
+
+  // השלמה אוטומטית של זמני מנוחה מדעיים (ACSM) במקום "-" גם לנתונים שכבר שמורים בענן
+  const defaultRestById = new Map();
+  (base.workouts || []).forEach((bw) => {
+    (bw.exercises || []).forEach((be) => {
+      if (be.id && be.rest && be.rest !== "-") defaultRestById.set(be.id, be.rest);
+    });
+  });
+  (merged.workouts || []).forEach((w) => {
+    (w.exercises || []).forEach((ex) => {
+      const r = String(ex.rest || "").trim();
+      if (!r || r === "-") ex.rest = defaultRestById.get(ex.id) || "45–60 ש׳";
+    });
+  });
+
   return merged;
 }
 
@@ -736,10 +809,54 @@ function toggleFocusTimer() {
       state.timerSeconds = 0;
       state.timerRunning = false;
       clearInterval(state.timerIntervalId);
+      playSoftChime();
+      navigator.vibrate?.([120, 60, 120]);
       showToast(`🔔 הטיימר הסתיים: ${$("timerLabelTag").textContent}`);
     }
     updateTimerDisplay();
   }, 1000);
+}
+
+function stopRestTimer() {
+  clearInterval(state.restIntervalId);
+  state.restIntervalId = null;
+  state.restLeftSec = 0;
+  if ($("restTimerDock")) $("restTimerDock").hidden = true;
+}
+
+function startRestTimer(seconds, exName = "") {
+  clearInterval(state.restIntervalId);
+  state.restLeftSec = Math.max(5, Number(seconds) || 60);
+  const dock = $("restTimerDock");
+  if (!dock) return;
+  dock.hidden = false;
+  $("restTimerExName").textContent = exName || "מנוחה בין סטים";
+
+  const paint = () => {
+    const m = String(Math.floor(state.restLeftSec / 60)).padStart(2, "0");
+    const s = String(state.restLeftSec % 60).padStart(2, "0");
+    $("restTimerVal").textContent = `${m}:${s}`;
+  };
+  paint();
+
+  state.restIntervalId = setInterval(() => {
+    state.restLeftSec--;
+    if (state.restLeftSec <= 0) {
+      stopRestTimer();
+      playSoftChime();
+      navigator.vibrate?.([120, 60, 120]);
+      showToast(`⏱️ המנוחה הסתיימה — אפשר לצאת לסט הבא!`);
+    } else {
+      paint();
+    }
+  }, 1000);
+}
+
+function stopAllInlineVideos() {
+  document.querySelectorAll(".inline-video-box.is-playing").forEach((box) => {
+    if (typeof box._resetInline === "function") box._resetInline();
+    else box.querySelectorAll("video").forEach((v) => v.pause());
+  });
 }
 
 // =========================================================================
@@ -912,7 +1029,26 @@ function renderFitness() {
       ${wk.notes ? `<div class="guide-note" style="margin-bottom:14px;">🛡️ ${escapeHtml(wk.notes)}</div>` : ""}
 
       <div>
-        ${(wk.exercises || []).map((ex) => `
+        ${(wk.exercises || []).map((ex) => {
+          const parsedVid = parsePlayableVideoUrl(ex.video);
+          const restLabel = ex.rest && ex.rest.trim() !== "-" ? ex.rest : "45–60 ש׳";
+          const restSec = parseRestToSeconds(restLabel);
+          const openBtnText = parsedVid ? "▶️ פתח סרטון" : "📖 מדריך הדרכה";
+          const inlineVideoHtml = parsedVid ? (
+            parsedVid.kind === "youtube"
+              ? `<div class="inline-video-box" data-inline-yt="${escapeHtml(parsedVid.ytId)}" data-inline-title="${escapeHtml(ex.name)}">
+                   <img class="inline-video-thumb" src="https://i.ytimg.com/vi/${escapeHtml(parsedVid.ytId)}/hqdefault.jpg" alt="${escapeHtml(ex.name)}" loading="lazy" onerror="this.style.display='none'">
+                   <button type="button" class="inline-video-play-btn" data-inline-play aria-label="הפעל סרטון ${escapeHtml(ex.name)}">
+                     <span class="inline-play-circle">▶</span>
+                     <span class="inline-play-label">לחץ להפעלת הסרטון כאן</span>
+                   </button>
+                 </div>`
+              : `<div class="inline-video-box is-playing">
+                   <video src="${escapeHtml(parsedVid.directUrl)}" controls playsinline preload="metadata"></video>
+                 </div>`
+          ) : "";
+
+          return `
           <div class="exercise-row ${ex.done ? "is-done" : ""}">
             <div class="exercise-main">
               <input type="checkbox" data-ex-done="${escapeHtml(ex.id)}" ${ex.done ? "checked" : ""}>
@@ -921,21 +1057,61 @@ function renderFitness() {
                 <div class="exercise-meta">
                   <span class="tag-pill">סטים: ${escapeHtml(ex.sets || "-")}</span>
                   <span class="tag-pill blue">חזרות/זמן: ${escapeHtml(ex.reps || "-")}</span>
-                  <span class="tag-pill warm">מנוחה: ${escapeHtml(ex.rest || "-")}</span>
-                  ${ex.video ? `<a class="link-chip" href="${escapeHtml(safeUrl(ex.video))}" target="_blank" rel="noopener noreferrer" style="padding:2px 9px;font-size:0.74rem;">▶️ סרטון הדרכה</a>` : ""}
+                  <button type="button" class="tag-pill warm rest-pill-btn" data-start-rest="${restSec}" data-rest-name="${escapeHtml(ex.name)}" title="לחץ להפעלת טיימר מנוחה (${restSec} שניות)">⏱️ מנוחה: ${escapeHtml(restLabel)}</button>
+                  ${ex.video ? `<a class="link-chip" href="${escapeHtml(safeUrl(ex.video))}" target="_blank" rel="noopener noreferrer" style="padding:2px 9px;font-size:0.74rem;">${openBtnText}</a>` : ""}
                 </div>
                 ${ex.tip ? `<div class="exercise-tip">${escapeHtml(ex.tip)}</div>` : ""}
+                ${inlineVideoHtml}
               </div>
             </div>
             <div class="edit-controls">
               <button type="button" class="btn btn-xs" data-ex-edit="${escapeHtml(ex.id)}">✏️</button>
               <button type="button" class="btn btn-xs btn-danger" data-ex-del="${escapeHtml(ex.id)}">✕</button>
             </div>
-          </div>
-        `).join("")}
+          </div>`;
+        }).join("")}
       </div>
     </article>
   `;
+
+  // חיבור תגיות המנוחה להפעלת טיימר המנוחה הצף
+  host.querySelectorAll("[data-start-rest]").forEach((btn) => {
+    btn.onclick = () => startRestTimer(Number(btn.dataset.startRest), btn.dataset.restName);
+  });
+
+  // הפעלת סרטון ישירות בתוך הכרטיס בלחיצה אחת (ועצירת סרטונים אחרים)
+  const bindInlineBox = (box) => {
+    const ytId = box.dataset.inlineYt;
+    const title = box.dataset.inlineTitle || "סרטון הדרכה";
+    const resetBox = () => {
+      box.classList.remove("is-playing");
+      box.innerHTML = `
+        <img class="inline-video-thumb" src="https://i.ytimg.com/vi/${escapeHtml(ytId)}/hqdefault.jpg" alt="${escapeHtml(title)}" loading="lazy" onerror="this.style.display='none'">
+        <button type="button" class="inline-video-play-btn" data-inline-play aria-label="הפעל סרטון ${escapeHtml(title)}">
+          <span class="inline-play-circle">▶</span>
+          <span class="inline-play-label">לחץ להפעלת הסרטון כאן</span>
+        </button>
+      `;
+      attachPlay();
+    };
+    box._resetInline = resetBox;
+
+    const attachPlay = () => {
+      const btn = box.querySelector("[data-inline-play]");
+      if (!btn) return;
+      btn.onclick = () => {
+        stopAllInlineVideos();
+        box.classList.add("is-playing");
+        box.innerHTML = `
+          <iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytId)}?autoplay=1&rel=0&modestbranding=1&playsinline=1" title="${escapeHtml(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>
+          <button type="button" class="inline-video-stop" title="עצור וסגור נגן" aria-label="עצור סרטון">✕</button>
+        `;
+        box.querySelector(".inline-video-stop").onclick = resetBox;
+      };
+    };
+    attachPlay();
+  };
+  host.querySelectorAll(".inline-video-box[data-inline-yt]").forEach(bindInlineBox);
 
   host.querySelectorAll("[data-ex-done]").forEach((cb) => {
     cb.onchange = () => {
@@ -2102,6 +2278,27 @@ function runGlobalSearch(rawQuery) {
       if ((grp.title + " " + it.text).toLowerCase().includes(q)) hits.push({ tab: "home", tabLabel: "🏡 צ׳ק-ליסט", title: grp.title, text: it.text });
     });
   });
+  (state.data.calorieLogs || []).forEach((c) => {
+    if ((c.name + " " + (c.breakdown || "") + " " + (c.tip || "")).toLowerCase().includes(q)) {
+      hits.push({ tab: "nutrition", tabLabel: `🔥 קלוריות (${c.date})`, title: c.name, text: `${c.calories} קק״ל • חלבון ${c.protein}ג׳` });
+    }
+  });
+  (state.data.aiMealPlans || []).forEach((pl) => {
+    const mealsTxt = (pl.meals || []).map((m) => `${m.name} ${m.portions}`).join(" ");
+    if ((pl.title + " " + (pl.summary || "") + " " + mealsTxt).toLowerCase().includes(q)) {
+      hits.push({ tab: "nutrition", tabLabel: "🤖 תפריט AI", title: pl.title, text: `${pl.totalCalories} קק״ל • חלבון ${pl.totalProtein}ג׳` });
+    }
+  });
+  (state.data.checkups || []).forEach((ch) => {
+    if ((ch.doctor + " " + (ch.notes || "")).toLowerCase().includes(q)) {
+      hits.push({ tab: "journal", tabLabel: "🩺 ביקורת רפואית", title: ch.doctor, text: ch.notes || ch.frequency });
+    }
+  });
+  (state.data.journalEntries || []).forEach((j) => {
+    if (((j.gratitude || "") + " " + (j.feelings || "") + " " + (j.tomorrow || "")).toLowerCase().includes(q)) {
+      hits.push({ tab: "journal", tabLabel: `📓 יומן (${j.date})`, title: j.gratitude || j.tomorrow || "רשומת יומן", text: j.feelings || j.tomorrow || "" });
+    }
+  });
 
   box.hidden = false;
   if (!hits.length) {
@@ -2211,6 +2408,32 @@ function exportTxt() {
   });
   lines.push("\n--- תחזוקת בית ורכב ---");
   (state.data.maintenance || []).forEach((m) => lines.push(`  • ${m.title} (כל ${m.intervalDays} יום | אחרון: ${m.lastDone || "-"}) — ${m.details}`));
+
+  if ((state.data.calorieLogs || []).length) {
+    lines.push("\n--- מעקב קלוריות אחרון ---");
+    state.data.calorieLogs.slice(0, 40).forEach((c) =>
+      lines.push(`  • [${c.date} | ${c.meal}] ${c.name}: ${c.calories} קק״ל | חלבון ${c.protein}ג׳ | פחמימה ${c.carbs}ג׳ | שומן ${c.fat}ג׳`)
+    );
+  }
+  if ((state.data.aiMealPlans || []).length) {
+    lines.push("\n--- תפריטי AI שמורים ---");
+    state.data.aiMealPlans.forEach((pl) => {
+      lines.push(`\n[${pl.title}] (${pl.totalCalories} קק״ל | חלבון ${pl.totalProtein}ג׳)`);
+      (pl.meals || []).forEach((m) => lines.push(`  - ${m.meal}: ${m.name} (${m.portions}) — ${m.calories} קק״ל`));
+    });
+  }
+  if ((state.data.checkups || []).length) {
+    lines.push("\n--- ביקורות רפואיות ---");
+    state.data.checkups.forEach((c) => lines.push(`  • ${c.doctor} (${c.frequency}) | אחרון: ${c.lastDate || "-"} | הבא: ${c.nextDate || "-"}`));
+  }
+  if ((state.data.journalEntries || []).length) {
+    lines.push("\n--- יומן אישי ---");
+    state.data.journalEntries.slice(0, 30).forEach((j) => lines.push(`  • [${j.date}] תודה: ${j.gratitude || "-"} | מחר: ${j.tomorrow || "-"}`));
+  }
+  if ((state.data.painLogs || []).length) {
+    lines.push("\n--- יומן כאבים ---");
+    state.data.painLogs.slice(0, 30).forEach((p) => lines.push(`  • [${p.date}] ${p.area} (${p.level}/10): ${p.notes || "-"}`));
+  }
 
   const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/plain;charset=utf-8" });
   const a = document.createElement("a");
@@ -2508,6 +2731,7 @@ function goToHomeMain() {
 }
 
 function switchTab(tab) {
+  if (tab !== state.activeTab) stopAllInlineVideos();
   state.activeTab = tab;
   state.ui.lastTab = tab;
   saveUi();
@@ -2818,31 +3042,8 @@ function bindEvents() {
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAllModals(); });
 
-  // מנוע ניגון סרטוני הדרכה מובנה בתוך האתר (YouTube / קבצי וידאו)
+  // מנוע ניגון סרטוני הדרכה מובנה בחלון מוגדל (YouTube / קבצי וידאו)
   let currentVideoState = { ytId: "", directUrl: "", rawUrl: "", title: "", useStandardDomain: false };
-
-  const parsePlayableVideo = (rawUrl) => {
-    try {
-      const u = new URL(rawUrl, location.href);
-      const host = u.hostname.replace(/^www\./i, "").toLowerCase();
-      let ytId = "";
-      if (host === "youtu.be") {
-        ytId = u.pathname.split("/").filter(Boolean)[0] || "";
-      } else if (host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com") {
-        if (u.pathname === "/watch") ytId = u.searchParams.get("v") || "";
-        else if (u.pathname.startsWith("/shorts/") || u.pathname.startsWith("/embed/")) {
-          ytId = u.pathname.split("/")[2] || "";
-        }
-      }
-      if (ytId && /^[a-zA-Z0-9_-]{6,20}$/.test(ytId)) {
-        return { kind: "youtube", ytId, rawUrl: u.toString() };
-      }
-      if (/\.(mp4|webm|ogg|mov)(\?|$)/i.test(u.pathname)) {
-        return { kind: "direct", directUrl: u.toString(), rawUrl: u.toString() };
-      }
-    } catch (_) {}
-    return null;
-  };
 
   const mountInAppVideo = () => {
     const wrap = $("videoFrameWrap");
@@ -2858,10 +3059,11 @@ function bindEvents() {
   document.addEventListener("click", (e) => {
     const link = e.target.closest("a[href]");
     if (!link || link.id === "videoExternalFallbackLink") return;
-    const parsed = parsePlayableVideo(link.getAttribute("href") || "");
+    const parsed = parsePlayableVideoUrl(link.getAttribute("href") || "");
     if (!parsed) return;
 
     e.preventDefault();
+    stopAllInlineVideos();
     const cardTitle = link.closest(".exercise-row")?.querySelector(".exercise-name")?.textContent
       || link.closest(".card")?.querySelector(".card-title")?.textContent
       || link.textContent.replace(/^▶️\s*/, "").trim();
@@ -2872,6 +3074,37 @@ function bindEvents() {
     $("switchVideoMirrorBtn").hidden = parsed.kind !== "youtube";
     mountInAppVideo();
     openModal("videoPlayerModal");
+  });
+
+  // כפתורי טיימר המנוחה הצף
+  $("restTimerAdd15Btn").onclick = () => {
+    state.restLeftSec += 15;
+    const m = String(Math.floor(state.restLeftSec / 60)).padStart(2, "0");
+    const s = String(state.restLeftSec % 60).padStart(2, "0");
+    $("restTimerVal").textContent = `${m}:${s}`;
+  };
+  $("restTimerStopBtn").onclick = stopRestTimer;
+
+  // קיצורי מקלדת נוחים ל-AI בתזונה
+  $("aiFoodInput")?.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); analyzeFoodWithAi(); }
+  });
+  $("aiPlanFocusInput")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); generateAiMealPlan(); }
+  });
+
+  // מעקב אוטומטי אחר ניתוק וחזרת אינטרנט לסנכרון חלק
+  window.addEventListener("offline", () => {
+    if ($("syncDot")) $("syncDot").className = "sync-dot";
+    if ($("syncLabel")) $("syncLabel").textContent = "אופליין (נשמר במכשיר)";
+    showToast("📡 אין כרגע חיבור אינטרנט — הכל נשמר במכשיר ויסונכרן בחזרת הרשת");
+  });
+  window.addEventListener("online", () => {
+    updateAuthAndScopeUi();
+    if (state.fb.user) {
+      pushToCloudNow(false);
+      showToast("🌐 החיבור חזר — מסנכרן לענן ✓");
+    }
   });
 
   $("switchVideoMirrorBtn").onclick = () => {
@@ -2964,13 +3197,23 @@ function bindEvents() {
   $("mInstallPwaBtn").onclick = triggerInstall;
 }
 
+function autoResetDailyChecklistIfNewDay() {
+  const today = todayIso();
+  if (state.ui.lastDailyResetDate && state.ui.lastDailyResetDate !== today) {
+    (state.data.dailyPhases || []).forEach((ph) => (ph.items || []).forEach((it) => { it.done = false; }));
+    saveData("", { allowGuestLocal: true });
+  }
+  state.ui.lastDailyResetDate = today;
+  saveUi();
+}
+
 function boot() {
+  autoResetDailyChecklistIfNewDay();
   bindEvents();
   renderAll();
   updateTimerDisplay();
   switchTab(state.ui.lastTab || "today");
   initFirebaseCloud();
 }
-
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
 else boot();
