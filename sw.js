@@ -1,5 +1,5 @@
-// MH Life OS Service Worker v2.4 — Instant Update, Offline Ready & Auth-Safe
-const CACHE_NAME = 'MH-LIFE-OS-v2.4';
+// MH Life OS Service Worker v2.5 — Instant Update, Offline Ready & Auth-Safe
+const CACHE_NAME = 'MH-LIFE-OS-v2.5';
 
 const CORE_ASSETS = [
   './',
