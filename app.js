@@ -5,6 +5,8 @@ const STORAGE_GUEST_KEY = "mh_life_os_guest_v2";
 const STORAGE_UI_KEY = "mh_life_os_ui_v2";
 const STORAGE_THEME_KEY = "mh_life_os_theme_v1";
 const STORAGE_AI_KEY = "mh_life_os_ai_cfg_v1";
+const STORAGE_LEGAL_ACK_KEY = "mh_life_os_legal_ack_v1";
+const STORAGE_ADMIN_KNOWN_KEY = "mh_life_os_admin_known_v1";
 
 const $ = (id) => document.getElementById(id);
 
@@ -533,6 +535,7 @@ function renderMetaAndBanners() {
 
   if ($("driveExercisesLink")) $("driveExercisesLink").href = safeUrl(m.driveExercisesUrl) || "#";
   if ($("driveMotivationLink")) $("driveMotivationLink").href = safeUrl(m.driveMotivationUrl) || "#";
+  if ($("footerCopyrightYear")) $("footerCopyrightYear").textContent = String(new Date().getFullYear());
 }
 
 // =========================================================================
@@ -2483,6 +2486,10 @@ async function initFirebaseCloud() {
 
       if (user) {
         closeModal("authRequiredModal");
+        if (state.isAdmin) {
+          try { localStorage.setItem(STORAGE_ADMIN_KNOWN_KEY, "1"); } catch (_) {}
+          closeModal("legalNoticeModal");
+        }
         await switchEditScope({ type: "personal", uid: user.uid, label: user.displayName || user.email });
         if (state.pendingPostLoginEdit) {
           state.pendingPostLoginEdit = false;
@@ -3036,11 +3043,31 @@ function bindEvents() {
   document.querySelectorAll(".modal-backdrop").forEach((m) => {
     m.onclick = (e) => {
       if (e.target !== m) return;
+      if (m.id === "legalNoticeModal" && localStorage.getItem(STORAGE_LEGAL_ACK_KEY) !== "1") return;
       if (m.id === "videoPlayerModal") closeVideoModal();
       else closeModal(m.id);
     };
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAllModals(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if ($("legalNoticeModal")?.classList.contains("open") && localStorage.getItem(STORAGE_LEGAL_ACK_KEY) !== "1") return;
+    closeAllModals();
+  });
+
+  // כפתורי זכויות יוצרים ותנאי שימוש
+  $("openLegalModalBtn")?.addEventListener("click", () => {
+    if ($("legalCloseXBtn")) $("legalCloseXBtn").hidden = false;
+    openModal("legalNoticeModal");
+  });
+  $("legalCloseXBtn")?.addEventListener("click", () => closeModal("legalNoticeModal"));
+  $("legalAcceptBtn")?.addEventListener("click", () => {
+    try { localStorage.setItem(STORAGE_LEGAL_ACK_KEY, "1"); } catch (_) {}
+    closeModal("legalNoticeModal");
+  });
+  $("legalAdminLoginBtn")?.addEventListener("click", () => {
+    closeModal("legalNoticeModal");
+    triggerGoogleLogin();
+  });
 
   // מנוע ניגון סרטוני הדרכה מובנה בחלון מוגדל (YouTube / קבצי וידאו)
   let currentVideoState = { ytId: "", directUrl: "", rawUrl: "", title: "", useStandardDomain: false };
@@ -3213,7 +3240,16 @@ function boot() {
   renderAll();
   updateTimerDisplay();
   switchTab(state.ui.lastTab || "today");
-  initFirebaseCloud();
+ initFirebaseCloud();
+
+  // הצגת הודעת זכויות היוצרים בכניסה ראשונה בלבד (לא קופצת לאדמין)
+  setTimeout(() => {
+    if (state.isAdmin) return;
+    if (localStorage.getItem(STORAGE_ADMIN_KNOWN_KEY) === "1") return;
+    if (localStorage.getItem(STORAGE_LEGAL_ACK_KEY) === "1") return;
+    if ($("legalCloseXBtn")) $("legalCloseXBtn").hidden = true;
+    openModal("legalNoticeModal");
+  }, 1500);
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
 else boot();
