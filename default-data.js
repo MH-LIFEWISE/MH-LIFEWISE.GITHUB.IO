@@ -358,7 +358,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "8–10 (איטי, RIR 2)",
           "rest": "60 ש׳",
           "tip": "שומר על יכולת קימה, יציבות ברכיים וצפיפות עצם עד גיל 90+ בלי עומס דחיסה מיותר על הגב.",
-          "video": "https://www.verywellfit.com/how-to-do-a-squat-3498703",
+          "video": "https://youtu.be/6mf0oa2GGUc",
           "done": false
         },
         {
@@ -368,7 +368,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "8–10 (RIR 2)",
           "rest": "60 ש׳",
           "tip": "מחזק ישבן והמסטרינגס ומלמד להרים חפצים דרך האגן ולא דרך החוליות — המניעה מספר 1 לפריצות דיסק.",
-          "video": "",
+          "video": "https://youtu.be/hinonqqzatk",
           "done": false
         },
         {
@@ -388,7 +388,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "30–45 שניות",
           "rest": "45 ש׳",
           "tip": "כוח אחיזה (Grip Strength) הוא אחד המנבאים המדעיים החזקים ביותר לאריכות ימים; תלייה ממוט פותחת כתפיים ומשחררת דחיסה בחוליות.",
-          "video": "",
+          "video": "https://youtu.be/NH7Xv-7NQNQ",
           "done": false
         },
         {
@@ -398,7 +398,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "6 לכל צד + 20–30 ש׳ פלאנק צידי",
           "rest": "30 ש׳",
           "tip": "הפרוטוקול המדעי של פרופ׳ סטיוארט מקגיל לגב ללא כאבים לכל החיים — יציבות אמיתית בלי כפיפות בטן שוחקות.",
-          "video": "",
+          "video": "https://youtu.be/C89EKtI8a3o",
           "done": false
         },
         {
@@ -452,12 +452,12 @@ export const DEFAULT_LIFE_DATA = {
         },
         {
           "id": "e-m4",
-          "name": "ישיבה על הרצפה עם אגן וגב צמודים לקיר",
+          "name": "ישיבה / עמידה עם אגן וגב צמודים לקיר (יישור יציבה)",
           "sets": "1",
           "reps": "3–5 דקות",
           "rest": "30 ש׳ קימה איטית",
           "tip": "נהדר לבצע תוך כדי נשימות מודעות או הכרת תודה.",
-          "video": "",
+          "video": "https://youtu.be/OGI3BG4oc1M",
           "done": false
         },
         {
@@ -467,7 +467,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "20–30 ש׳ לכל רגל",
           "rest": "20–30 ש׳ בין סטים",
           "tip": "עמוד על רגל אחת תוך מיקוד מבט בנקודה יציבה; למתקדמים — עיניים עצומות ליד קיר.",
-          "video": "",
+          "video": "https://youtu.be/7SF7AYh2_Yw",
           "done": false
         },
         {
@@ -477,7 +477,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "10 ש׳ × 4 כיוונים / 12 חזרות",
           "rest": "30 ש׳",
           "tip": "דחיפה קלה ומבוקרת של הראש מול כף היד (קדימה, אחורה, ימין, שמאל) ללא תנועת צוואר + קירוב שכמות עם גומייה.",
-          "video": "",
+          "video": "https://youtu.be/0kWF968uFXY",
           "done": false
         }
       ]
@@ -496,7 +496,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "10–12",
           "rest": "90 ש׳",
           "tip": "משקל התחלתי לדוגמה: 40 ק״ג (ניתן לערוך ולהתאים להתקדמות).",
-          "video": "",
+          "video": "https://youtu.be/nDh_BlnLCGc",
           "done": false
         },
         {
@@ -506,7 +506,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "10–12",
           "rest": "60–90 ש׳",
           "tip": "שמירה על שכמות יציבות לאחור וטווח תנועה מבוקר.",
-          "video": "",
+          "video": "https://youtu.be/3jYo5cMU3d4",
           "done": false
         },
         {
@@ -516,7 +516,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "10–12",
           "rest": "60–90 ש׳",
           "tip": "משיכה עם השכמות תחילה, גב זקוף בלי להתנדנד.",
-          "video": "",
+          "video": "https://youtu.be/vwHG9Jfu4sw",
           "done": false
         },
         {
@@ -526,7 +526,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "10–12",
           "rest": "60 ש׳",
           "tip": "משקל לדוגמה: 10 ק״ג; עצירה בקו ישר עם האגן בלי הקשתת יתר.",
-          "video": "",
+          "video": "https://youtu.be/EBui4Bt5N7o",
           "done": false
         },
         {
@@ -536,7 +536,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "10–12",
           "rest": "60 ש׳",
           "tip": "מרפקים צמודים לצדי הגוף.",
-          "video": "",
+          "video": "https://youtu.be/-zLyUAo1gMw",
           "done": false
         },
         {
@@ -546,7 +546,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "10–12",
           "rest": "60 ש׳",
           "tip": "עלייה מבוקרת וירידה איטית בלי תנופה מהגב.",
-          "video": "",
+          "video": "https://youtu.be/av7-8igSXTs",
           "done": false
         },
         {
@@ -556,17 +556,17 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "10–12",
           "rest": "60 ש׳",
           "tip": "הרמה עד גובה הכתפיים עם מרפקים מעט רכים.",
-          "video": "",
+          "video": "https://youtu.be/PzsMitRdI_8",
           "done": false
         },
         {
           "id": "e-a8",
-          "name": "אימון ליבה ובטן",
+          "name": "אימון ליבה ובטן (Dead Bug + פלאנק)",
           "sets": "3",
           "reps": "8–10 דקות במצטבר",
           "rest": "45 ש׳",
           "tip": "פלאנק, Dead Bug וכפיפות מבוקרות.",
-          "video": "",
+          "video": "https://youtu.be/GbSC02oU3To",
           "done": false
         },
         {
@@ -576,7 +576,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "20–30 דקות",
           "rest": "3–5 דק׳ קירור איטי",
           "tip": "התקדמות הדרגתית במרחק או בשיפוע לאורך השבועות.",
-          "video": "",
+          "video": "https://youtu.be/K6I24WgiiPw",
           "done": false
         }
       ]
@@ -595,7 +595,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "8",
           "rest": "90 ש׳",
           "tip": "משקל לדוגמה: 20 ק״ג; תנועה מהאגן (Hip Hinge), גב ישר ומבט קדימה-מטה.",
-          "video": "",
+          "video": "https://youtu.be/hinonqqzatk",
           "done": false
         },
         {
@@ -605,7 +605,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "10–12",
           "rest": "90 ש׳",
           "tip": "משקל לדוגמה: פלטה #8; הורדה מבוקרת בלי לנעול מרפקים באגרסיביות.",
-          "video": "",
+          "video": "https://youtu.be/P8Hx90LdGH4",
           "done": false
         },
         {
@@ -615,7 +615,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "8–10",
           "rest": "90 ש׳",
           "tip": "עזרה לדוגמה: #18; הפחתת משקל העזרה בהדרגה ככל שמתחזקים.",
-          "video": "",
+          "video": "https://youtu.be/gx0RWT7WbmA",
           "done": false
         },
         {
@@ -625,7 +625,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "10–12",
           "rest": "75 ש׳",
           "tip": "משקל לדוגמה: 9 ק״ג בכל יד; בטן אסופה כדי לא להקשית גב תחתון.",
-          "video": "",
+          "video": "https://youtu.be/rO_iEImwHyo",
           "done": false
         },
         {
@@ -635,7 +635,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "8–10 דקות במצטבר",
           "rest": "45 ש׳",
           "tip": "עבודה איטית ומדויקת עם נשיפה במאמץ.",
-          "video": "",
+          "video": "https://youtu.be/4XLEnwUr1d8",
           "done": false
         },
         {
@@ -645,7 +645,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "20–30 דקות",
           "rest": "3–5 דק׳ קירור איטי",
           "tip": "שמירה על דופק אירובי נוח ועקבי.",
-          "video": "",
+          "video": "https://youtu.be/K6I24WgiiPw",
           "done": false
         }
       ]
@@ -664,7 +664,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "6 (RIR 1–2)",
           "rest": "3 דק׳",
           "tip": "ירידה מלאה ומבוקרת בכל חזרה.",
-          "video": "",
+          "video": "https://youtu.be/eGo4IYlbE5g",
           "done": false
         },
         {
@@ -674,7 +674,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "6 (RIR 1–2)",
           "rest": "3–4 דק׳",
           "tip": "חימום מוקדם עם מוט ריק/משקל קל; ברכיים בכיוון כפות הרגליים.",
-          "video": "https://www.verywellfit.com/how-to-do-a-squat-3498703",
+          "video": "https://youtu.be/aOzrA4FgnM0",
           "done": false
         },
         {
@@ -684,7 +684,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "6 (RIR 1–2)",
           "rest": "3–4 דק׳",
           "tip": "כפות רגליים יציבות, שכמות צמודות לספסל, ומוט מאובטח/שומר במשקל כבד.",
-          "video": "",
+          "video": "https://youtu.be/hWbUlkb5Ms4",
           "done": false
         },
         {
@@ -694,7 +694,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "עד 1–2 חזרות לפני כשל טכני",
           "rest": "2 דק׳",
           "tip": "גוף ישר כקורה אחת בלי שקיעת אגן.",
-          "video": "",
+          "video": "https://youtu.be/I9fsqKE5XHo",
           "done": false
         },
         {
@@ -704,7 +704,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "12–15 מבוקרות",
           "rest": "90 ש׳",
           "tip": "לא לעבוד לכשל מסוכן בגב התחתון — דיוק ושליטה עדיפים.",
-          "video": "",
+          "video": "https://youtu.be/EBui4Bt5N7o",
           "done": false
         },
         {
@@ -713,8 +713,8 @@ export const DEFAULT_LIFE_DATA = {
           "sets": "3",
           "reps": "עד עייפות מבוקרת",
           "rest": "60 ש׳",
-          "tip": "שילוב פלאנק והרמות ברכיים/רגליים.",
-          "video": "",
+          "tip": "שילוב פלאנק, Bird-Dog ו-Dead Bug.",
+          "video": "https://youtu.be/2_e4I-brfqs",
           "done": false
         }
       ]
@@ -733,7 +733,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "12–20",
           "rest": "60 ש׳",
           "tip": "סופר-סט ברצף בין ארבע-ראשי להמסטרינגס.",
-          "video": "",
+          "video": "https://youtu.be/iQ92TuvBqRo",
           "done": false
         },
         {
@@ -743,7 +743,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "12–20",
           "rest": "60 ש׳",
           "tip": "התאם משקל בפולי לשמירה על טווח מלא.",
-          "video": "",
+          "video": "https://youtu.be/SALxEARiMkw",
           "done": false
         },
         {
@@ -753,7 +753,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "12–20",
           "rest": "60 ש׳",
           "tip": "נשיפה בדחיפה ושליטה בירידה.",
-          "video": "",
+          "video": "https://youtu.be/3jYo5cMU3d4",
           "done": false
         },
         {
@@ -763,7 +763,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "12–20",
           "rest": "60 ש׳",
           "tip": "יד קדמית ויד אחורית בזוג.",
-          "video": "",
+          "video": "https://youtu.be/-zLyUAo1gMw",
           "done": false
         },
         {
@@ -773,7 +773,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "15–20",
           "rest": "60 ש׳",
           "tip": "קצב אחיד ושליטה מלאה.",
-          "video": "",
+          "video": "https://youtu.be/EBui4Bt5N7o",
           "done": false
         }
       ]
@@ -792,7 +792,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "15 סקוואטים / 30–45 ש׳ פלאנק",
           "rest": "45 ש׳",
           "tip": "מחזק פלג גוף תחתון וליבה; שמור על עקבים על הרצפה וגב ישר.",
-          "video": "",
+          "video": "https://youtu.be/P-yaD24bUE8",
           "done": false
         },
         {
