@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#0b1316">
   <title>MH Life OS | המרכז השקט לחיים בריאים</title>
   <meta name="description" content="מערכת חיים אישית, רגועה ומבוססת מדע — הרגלים, כושר לאריכות ימים, תזונה, בית, רכב ויומן אישי הניתנים לעריכה מלאה.">
+  <meta name="author" content="מאיר חדד (Meir Hadad)">
+  <meta name="copyright" content="© כל הזכויות שמורות למאיר חדד (Meir Hadad). אין להעתיק או לעשות שימוש ללא אישור מראש.">
 
   <link rel="manifest" href="./manifest.json">
   <meta name="mobile-web-app-capable" content="yes">
@@ -545,7 +547,18 @@
       </div>
       <div id="checkupsGrid" class="grid-2"></div>
     </section>
-  </main>
+ </main>
+
+  <!-- Copyright Footer -->
+  <footer class="site-footer" id="siteFooter">
+    <div class="container site-footer-inner">
+      <div class="footer-copy-text">
+        <strong>© <span id="footerCopyrightYear">2026</span> כל הזכויות שמורות למאיר חדד (Meir Hadad) — MH Life OS.</strong>
+        <span>אין להעתיק, לשכפל, להפיץ או לעשות שימוש באתר, בקוד, בעיצוב או בתכניו ללא אישור מראש ובכתב.</span>
+      </div>
+      <button type="button" id="openLegalModalBtn" class="btn btn-xs">⚖️ זכויות יוצרים ותנאי שימוש</button>
+    </div>
+  </footer>
 
   <!-- Mobile Bottom Navigation -->
   <nav class="mobile-nav" aria-label="ניווט תחתון">
@@ -773,6 +786,28 @@
           <a id="videoExternalFallbackLink" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-xs">↗ פתח ב-YouTube</a>
           <button type="button" id="footerCloseVideoBtn" class="btn btn-xs btn-primary">סגור</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Copyright & Terms Notice Modal (קופץ פעם אחת למבקר חדש — לא קופץ לאדמין) -->
+  <div id="legalNoticeModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="זכויות יוצרים ותנאי שימוש">
+    <div class="modal-box" style="max-width:520px;">
+      <div class="modal-header">
+        <h3>⚖️ זכויות יוצרים ותנאי שימוש — MH Life OS</h3>
+        <button type="button" class="modal-close" id="legalCloseXBtn" aria-label="סגור" hidden>✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="legal-notice-card">
+          <p style="margin-top:0;"><strong>© כל הזכויות שמורות למאיר חדד (Meir Hadad).</strong></p>
+          <p>האתר <strong>MH Life OS</strong>, לרבות המבנה, העיצוב, האיורים, הקוד, הטקסטים, תוכניות האימון והתכנים שבו, שייכים לבעל האתר ומוגנים בזכויות יוצרים. <strong>אין להעתיק, לשכפל, לפרסם מחדש, להפיץ או לעשות שימוש מסחרי או ציבורי בכל חלק מהאתר ותוכנו ללא רשות מפורשת מראש.</strong></p>
+          <hr class="legal-divider">
+          <p style="margin-bottom:0;"><strong>⚠️ הבהרת אחריות:</strong> המידע באתר (כולל כושר, תזונה, קלוריות AI, שינה ותחזוקה) מיועד למידע כללי ולמעקב אישי בלבד ואינו מהווה ייעוץ רפואי, תזונתי או מקצועי. כל שימוש באתר ובכליו הוא על אחריות המשתמש בלבד.</p>
+        </div>
+      </div>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <button type="button" id="legalAdminLoginBtn" class="btn btn-xs">🔐 בעל האתר? התחבר</button>
+        <button type="button" id="legalAcceptBtn" class="btn btn-sm btn-primary">✅ הבנתי ומאשר/ת כניסה</button>
       </div>
     </div>
   </div>
