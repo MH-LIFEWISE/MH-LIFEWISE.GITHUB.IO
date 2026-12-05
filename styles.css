@@ -874,36 +874,61 @@ body.light-mode .rest-timer-dock {
 }
 
 /* =========================================================================
-   Copyright Footer & Legal Notice Modal
+   Responsive Placeholders & AI Plan Input
+   ========================================================================= */
+.input-field::placeholder,
+.search-input::placeholder {
+  font-size: 0.86rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+  opacity: 0.88;
+}
+.ai-plan-form-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.ai-plan-form-row textarea {
+  flex: 1;
+  min-width: 220px;
+  min-height: 58px;
+  resize: vertical;
+}
+
+/* =========================================================================
+   Minimal Legal Copyright Footer & Modal
    ========================================================================= */
 .site-footer {
-  margin-top: 36px;
-  padding: 18px 0 22px;
+  margin-top: 18px;
+  padding: 9px 0 11px;
   border-top: 1px solid var(--border);
-  background: rgba(11, 19, 22, 0.52);
-}
-body.light-mode .site-footer {
-  background: rgba(235, 241, 237, 0.72);
+  background: transparent;
 }
 .site-footer-inner {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: center;
+  gap: 6px 12px;
   flex-wrap: wrap;
-}
-.footer-copy-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 0.82rem;
+  text-align: center;
+  font-size: 0.75rem;
   color: var(--text-muted);
-  line-height: 1.5;
+  line-height: 1.45;
+  opacity: 0.86;
 }
-.footer-copy-text strong {
-  color: var(--text);
-  font-size: 0.85rem;
+.footer-legal-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
+.footer-legal-link:hover { opacity: 1; }
 .legal-notice-card {
   background: var(--accent-soft);
   border: 1px solid var(--border-strong);
@@ -930,8 +955,14 @@ body.light-mode .site-footer {
     right: 60px;
     max-width: none;
   }
-  .site-footer-inner {
+  .ai-plan-form-row {
     flex-direction: column;
-    align-items: flex-start;
+  }
+  .ai-plan-form-row .btn {
+    width: 100%;
+  }
+  .site-footer-inner {
+    font-size: 0.72rem;
+    gap: 4px 10px;
   }
 }
