@@ -323,15 +323,30 @@ function showToast(msg, isError = false, undoFn = null) {
   }, undoFn ? 5500 : 3400);
 }
 
-function openModal(id) { $(id)?.classList.add("open"); }
-function closeModal(id) { $(id)?.classList.remove("open"); }
-function closeVideoModal() {
-  closeModal("videoPlayerModal");
+function openModal(id, opts = {}) {
+  const el = $(id);
+  if (!el) return;
+  const wasOpen = el.classList.contains("open");
+  el.classList.add("open");
+  if (!wasOpen && !opts.skipHistory) pushNavHistoryEntry("modal", id);
+}
+
+function closeModal(id, opts = {}) {
+  const el = $(id);
+  if (!el) return;
+  const wasOpen = el.classList.contains("open");
+  el.classList.remove("open");
+  if (wasOpen && !opts.fromBack && !opts.skipHistoryBack) popModalHistoryIfTop(id);
+}
+
+function closeVideoModal(opts) {
+  const safeOpts = (opts && typeof opts === "object" && !(opts instanceof Event)) ? opts : {};
+  closeModal("videoPlayerModal", safeOpts);
   if ($("videoFrameWrap")) $("videoFrameWrap").innerHTML = "";
 }
 
-function closeAllModals() {
-  closeVideoModal();
+function closeAllModals(opts = {}) {
+  closeVideoModal({ skipHistoryBack: true, ...opts });
   document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
 }
 
@@ -2575,10 +2590,10 @@ async function initFirebaseCloud() {
       if (state.fb.unsubDoc) { state.fb.unsubDoc(); state.fb.unsubDoc = null; }
 
       if (user) {
-        closeModal("authRequiredModal");
+        closeModal("authRequiredModal", { skipHistoryBack: true });
         if (state.isAdmin) {
           try { localStorage.setItem(STORAGE_ADMIN_KNOWN_KEY, "1"); } catch (_) {}
-          closeModal("legalNoticeModal");
+          closeModal("legalNoticeModal", { skipHistoryBack: true });
         }
         await switchEditScope({ type: "personal", uid: user.uid, label: user.displayName || user.email });
         if (state.pendingPostLoginEdit) {
@@ -2815,10 +2830,160 @@ async function triggerGoogleLogin() {
 }
 
 // =========================================================================
+// Smart Back Navigation (Mobile & Desktop — Back to "today" + Double-Back Exit)
+// =========================================================================
+let navTabStack = ["today"];
+let backExitArmedUntil = 0;
+let backRearmTimer = null;
+let backNavSeq = 1;
+let hasUserActivatedGuard = false;
+let suppressNextPopstate = 0;
+
+function ensureBackGuardOnUserGesture() {
+  if (Date.now() < backExitArmedUntil) {
+    backExitArmedUntil = 0;
+    clearTimeout(backRearmTimer);
+  }
+  if (hasUserActivatedGuard) return;
+  hasUserActivatedGuard = true;
+  try {
+    history.pushState({ mhGuard: true, seq: ++backNavSeq }, "", location.href);
+    if (state.activeTab !== "today") {
+      history.pushState({ mhTab: state.activeTab, seq: ++backNavSeq }, "", location.href);
+    }
+    document.querySelectorAll(".modal-backdrop.open").forEach((m) => {
+      if (m.id) history.pushState({ mhModal: m.id, seq: ++backNavSeq }, "", location.href);
+    });
+  } catch (_) {}
+}
+
+function pushNavHistoryEntry(kind, value) {
+  if (!hasUserActivatedGuard) ensureBackGuardOnUserGesture();
+  try {
+    if (kind === "tab" && history.state?.mhModal) {
+      history.replaceState({ mhTab: value, seq: ++backNavSeq }, "", location.href);
+      return;
+    }
+    const payload = kind === "modal"
+      ? { mhModal: value, seq: ++backNavSeq }
+      : { mhTab: value, seq: ++backNavSeq };
+    history.pushState(payload, "", location.href);
+  } catch (_) {}
+}
+
+function popModalHistoryIfTop(modalId) {
+  if (history.state?.mhModal === modalId) {
+    suppressNextPopstate++;
+    try { history.back(); } catch (_) { suppressNextPopstate = Math.max(0, suppressNextPopstate - 1); }
+  }
+}
+
+function keepBackGuardAliveIfRoot() {
+  if (history.state?.mhRoot) {
+    hasUserActivatedGuard = false;
+    try {
+      history.pushState({ mhGuard: true, seq: ++backNavSeq }, "", location.href);
+      hasUserActivatedGuard = true;
+    } catch (_) {}
+  }
+}
+
+function initAppBackNavigation() {
+  try { history.replaceState({ mhRoot: true }, "", location.href); } catch (_) {}
+
+  window.addEventListener("pointerdown", ensureBackGuardOnUserGesture, { passive: true });
+  window.addEventListener("touchend", ensureBackGuardOnUserGesture, { passive: true });
+  window.addEventListener("click", ensureBackGuardOnUserGesture, { passive: true });
+  window.addEventListener("keydown", ensureBackGuardOnUserGesture, { passive: true });
+
+  window.addEventListener("popstate", () => {
+    if (suppressNextPopstate > 0) {
+      suppressNextPopstate--;
+      return;
+    }
+
+    // לחיצה שנייה צמודה על "חזור" בלשונית הראשית ("היום שלי") ← יציאה מהאתר/אפליקציה
+    if (Date.now() < backExitArmedUntil) {
+      clearTimeout(backRearmTimer);
+      backExitArmedUntil = 0;
+      if (history.state && !history.state.mhRoot) {
+        try { history.back(); } catch (_) {}
+      }
+      return;
+    }
+
+    clearTimeout(backRearmTimer);
+    backExitArmedUntil = 0;
+
+    // 1) סגירת חלוניות פתוחות לפי סדר עדיפות
+    const legalEl = $("legalNoticeModal");
+    if (legalEl?.classList.contains("open")) {
+      if (localStorage.getItem(STORAGE_LEGAL_ACK_KEY) === "1") {
+        closeModal("legalNoticeModal", { fromBack: true });
+      }
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    if ($("videoPlayerModal")?.classList.contains("open")) {
+      closeVideoModal({ fromBack: true });
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    const openModals = Array.from(document.querySelectorAll(".modal-backdrop.open"));
+    if (openModals.length > 0) {
+      const topModal = openModals[openModals.length - 1];
+      closeModal(topModal.id, { fromBack: true });
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    // 2) סגירת תוצאות חיפוש פתוחות אם יש
+    if ($("globalSearchResults") && !$("globalSearchResults").hidden) {
+      $("globalSearchInput").value = "";
+      runGlobalSearch("");
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    // 3) חזרה אחורה בלשוניות שביקרת בהן עד ללשונית הראשית ("היום שלי")
+    if (navTabStack.length > 1) {
+      navTabStack.pop();
+      const prevTab = navTabStack[navTabStack.length - 1] || "today";
+      switchTab(prevTab, { fromBack: true });
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    if (state.activeTab !== "today") {
+      navTabStack = ["today"];
+      switchTab("today", { fromBack: true });
+      keepBackGuardAliveIfRoot();
+      return;
+    }
+
+    // 4) כבר בלשונית "היום שלי" ← דורש לחיצה שנייה צמודה ליציאה (2.2 שניות)
+    hasUserActivatedGuard = false;
+    backExitArmedUntil = Date.now() + 2200;
+    showToast("לחץ שוב על 'חזור' כדי לצאת מהאפליקציה");
+    backRearmTimer = setTimeout(() => {
+      backExitArmedUntil = 0;
+      if (history.state?.mhRoot) {
+        try {
+          history.pushState({ mhGuard: true, seq: ++backNavSeq }, "", location.href);
+          hasUserActivatedGuard = true;
+        } catch (_) {}
+      }
+    }, 2300);
+  });
+}
+
+// =========================================================================
 // Navigation, Theme, Edit Mode & Boot
 // =========================================================================
 function goToHomeMain() {
-  closeAllModals();
+  closeAllModals({ skipHistoryBack: true });
   if ($("globalSearchInput").value) {
     $("globalSearchInput").value = "";
     runGlobalSearch("");
@@ -2827,8 +2992,26 @@ function goToHomeMain() {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-function switchTab(tab, { preserveScroll = false } = {}) {
-  if (tab !== state.activeTab) stopAllInlineVideos();
+function switchTab(tab, { preserveScroll = false, fromBack = false, skipHistory = false } = {}) {
+  const tabChanged = tab !== state.activeTab;
+  if (tabChanged) stopAllInlineVideos();
+
+  if (!fromBack && tabChanged) {
+    if (tab === "today") {
+      navTabStack = ["today"];
+    } else if (navTabStack[navTabStack.length - 1] !== tab) {
+      navTabStack.push(tab);
+      if (navTabStack.length > 25) navTabStack.shift();
+    }
+    if (!skipHistory) {
+      if (tab === "today") {
+        if (!hasUserActivatedGuard) ensureBackGuardOnUserGesture();
+      } else {
+        pushNavHistoryEntry("tab", tab);
+      }
+    }
+  }
+
   state.activeTab = tab;
   state.ui.lastTab = tab;
   if (!preserveScroll) {
@@ -3378,7 +3561,11 @@ function boot() {
   bindEvents();
   renderAll();
   updateTimerDisplay();
-  switchTab(state.ui.lastTab || "today", { preserveScroll: true });
+
+  const startTab = state.ui.lastTab || "today";
+  navTabStack = startTab === "today" ? ["today"] : ["today", startTab];
+  initAppBackNavigation();
+  switchTab(startTab, { preserveScroll: true, skipHistory: true });
   initFirebaseCloud();
 
   // הצגת הודעת זכויות היוצרים בכניסה ראשונה בלבד (לא קופצת לאדמין)
@@ -3387,7 +3574,7 @@ function boot() {
     if (localStorage.getItem(STORAGE_ADMIN_KNOWN_KEY) === "1") return;
     if (localStorage.getItem(STORAGE_LEGAL_ACK_KEY) === "1") return;
     if ($("legalCloseXBtn")) $("legalCloseXBtn").hidden = true;
-    openModal("legalNoticeModal");
+    openModal("legalNoticeModal", { skipHistory: true });
   }, 1500);
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
