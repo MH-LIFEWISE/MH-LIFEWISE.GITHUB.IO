@@ -765,6 +765,28 @@ body:has(.modal-backdrop.open) .scroll-dock { opacity: 0; pointer-events: none; 
   background: linear-gradient(135deg, #0a181c, #142a30);
   border: 1px solid var(--border-strong);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  transition: max-width 0.28s ease;
+}
+.inline-video-box.is-playing {
+  max-width: 720px;
+  aspect-ratio: auto;
+  background: #060d0f;
+}
+.inline-video-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #060d0f;
+}
+.inline-video-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  background: var(--surface-solid);
+  border-top: 1px solid var(--border);
 }
 .inline-video-thumb {
   position: absolute;
@@ -820,27 +842,19 @@ body:has(.modal-backdrop.open) .scroll-dock { opacity: 0; pointer-events: none; 
   background: rgba(11, 19, 22, 0.76);
   border: 1px solid rgba(255, 255, 255, 0.16);
 }
-.inline-video-box iframe,
-.inline-video-box video {
+.inline-video-stage iframe,
+.inline-video-stage video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   border: 0;
 }
-.inline-video-stop {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  z-index: 5;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  background: rgba(11, 19, 22, 0.85);
-  color: #ffffff;
-  font-size: 0.84rem;
-  font-weight: 800;
+.inline-video-box > video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #060d0f;
 }
 
 .rest-timer-dock {
