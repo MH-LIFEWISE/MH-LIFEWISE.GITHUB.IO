@@ -174,7 +174,7 @@ function mergeWithDefaults(parsed) {
       const r = String(ex.rest || "").trim();
       if (!r || r === "-") ex.rest = defaultRestById.get(ex.id) || "45–60 ש׳";
       const v = String(ex.video || "").trim();
-      if (!v || /verywellfit\.com/i.test(v)) {
+      if (!v || /verywellfit\.com|vuyUwtHl694/i.test(v)) {
         const verifiedVid = defaultVideoById.get(ex.id);
         if (verifiedVid) ex.video = verifiedVid;
       }
@@ -1170,12 +1170,30 @@ function renderFitness() {
       if (!btn) return;
       btn.onclick = () => {
         stopAllInlineVideos();
-        box.classList.add("is-playing");
-        box.innerHTML = `
-          <iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(ytId)}?autoplay=1&rel=0&modestbranding=1&playsinline=1" title="${escapeHtml(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>
-          <button type="button" class="inline-video-stop" title="עצור וסגור נגן" aria-label="עצור סרטון">✕</button>
-        `;
-        box.querySelector(".inline-video-stop").onclick = resetBox;
+        let useStandard = false;
+        const renderPlaying = () => {
+          const domain = useStandard ? "https://www.youtube.com" : "https://www.youtube-nocookie.com";
+          box.classList.add("is-playing");
+          box.innerHTML = `
+            <div class="inline-video-stage">
+              <iframe src="${domain}/embed/${encodeURIComponent(ytId)}?autoplay=1&rel=0&iv_load_policy=3&cc_load_policy=0&fs=1&playsinline=1" title="${escapeHtml(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>
+            </div>
+            <div class="inline-video-toolbar">
+              <button type="button" class="btn btn-xs btn-danger" data-inline-stop>✕ סגור נגן</button>
+              <div style="display:flex;gap:6px;">
+                <button type="button" class="btn btn-xs btn-soft" data-inline-mirror>🔄 החלף שרת</button>
+                <button type="button" class="btn btn-xs" data-inline-expand>⛶ פתח מוגדל</button>
+              </div>
+            </div>
+          `;
+          box.querySelector("[data-inline-stop]").onclick = resetBox;
+          box.querySelector("[data-inline-mirror]").onclick = () => { useStandard = !useStandard; renderPlaying(); };
+          box.querySelector("[data-inline-expand]").onclick = () => {
+            const cardLink = box.closest(".exercise-row")?.querySelector("a.link-chip");
+            if (cardLink) cardLink.click();
+          };
+        };
+        renderPlaying();
       };
     };
     attachPlay();
@@ -3166,7 +3184,7 @@ function bindEvents() {
     if (!wrap) return;
     if (currentVideoState.kind === "youtube") {
       const domain = currentVideoState.useStandardDomain ? "https://www.youtube.com" : "https://www.youtube-nocookie.com";
-      wrap.innerHTML = `<iframe src="${domain}/embed/${encodeURIComponent(currentVideoState.ytId)}?autoplay=1&rel=0&modestbranding=1&playsinline=1" title="${escapeHtml(currentVideoState.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+      wrap.innerHTML = `<iframe src="${domain}/embed/${encodeURIComponent(currentVideoState.ytId)}?autoplay=1&rel=0&iv_load_policy=3&cc_load_policy=0&fs=1&playsinline=1" title="${escapeHtml(currentVideoState.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
     } else if (currentVideoState.kind === "direct") {
       wrap.innerHTML = `<video src="${escapeHtml(currentVideoState.directUrl)}" controls autoplay playsinline></video>`;
     }
