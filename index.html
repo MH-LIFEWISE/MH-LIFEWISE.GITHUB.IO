@@ -70,7 +70,7 @@
       <!-- Mobile Compact Single-Line Scrollable Actions Strip (Never wraps into 3 rows!) -->
       <div class="mobile-quick-bar">
         <div class="hscroll-wrap" data-hscroll>
-          <button type="button" class="hscroll-btn is-right" data-hscroll-dir="right" aria-label="גלול ימינה" hidden>‹</button>
+          <button type="button" class="hscroll-btn is-right" data-hscroll-dir="right" aria-label="גלול ימינה" hidden>›</button>
           <div class="hscroll-track">
             <button type="button" id="mToggleEditBtn" class="btn btn-xs btn-soft">✏️ עריכה חיה</button>
             <button type="button" id="mOpenAuditBtn" class="btn btn-xs">🔬 מה תוקן?</button>
@@ -78,14 +78,14 @@
             <button type="button" id="mOpenCloudBtn" class="btn btn-xs">☁️ גיבוי וענן</button>
             <button type="button" id="mInstallPwaBtn" class="btn btn-xs btn-primary" hidden>📲 התקן אפליקציה</button>
           </div>
-          <button type="button" class="hscroll-btn is-left" data-hscroll-dir="left" aria-label="גלול שמאלה" hidden>›</button>
+          <button type="button" class="hscroll-btn is-left" data-hscroll-dir="left" aria-label="גלול שמאלה" hidden>‹</button>
         </div>
       </div>
 
       <!-- Desktop Tabs with Auto Horizontal Scroll & Arrows -->
       <div class="tabs-row-outer">
         <div class="hscroll-wrap" data-hscroll>
-          <button type="button" class="hscroll-btn is-right" data-hscroll-dir="right" aria-label="גלול ימינה" hidden>‹</button>
+          <button type="button" class="hscroll-btn is-right" data-hscroll-dir="right" aria-label="גלול ימינה" hidden>›</button>
           <nav class="hscroll-track desktop-tabs" aria-label="ניווט ראשי">
             <button type="button" class="tab-btn active" data-tab="today">🌿 היום שלי</button>
             <button type="button" class="tab-btn" data-tab="guides">📚 מדריך והרגלים</button>
@@ -94,7 +94,7 @@
             <button type="button" class="tab-btn" data-tab="home">🏡 בית, רכב וטכנולוגיה</button>
             <button type="button" class="tab-btn" data-tab="journal">📓 יומן ובריאות</button>
           </nav>
-          <button type="button" class="hscroll-btn is-left" data-hscroll-dir="left" aria-label="גלול שמאלה" hidden>›</button>
+          <button type="button" class="hscroll-btn is-left" data-hscroll-dir="left" aria-label="גלול שמאלה" hidden>‹</button>
         </div>
       </div>
     </div>
@@ -218,9 +218,9 @@
 
       <div class="filter-pills-outer">
         <div class="hscroll-wrap" data-hscroll>
-          <button type="button" class="hscroll-btn is-right" data-hscroll-dir="right" aria-label="גלול ימינה" hidden>‹</button>
+          <button type="button" class="hscroll-btn is-right" data-hscroll-dir="right" aria-label="גלול ימינה" hidden>›</button>
           <div id="guideFilterPills" class="hscroll-track"></div>
-          <button type="button" class="hscroll-btn is-left" data-hscroll-dir="left" aria-label="גלול שמאלה" hidden>›</button>
+          <button type="button" class="hscroll-btn is-left" data-hscroll-dir="left" aria-label="גלול שמאלה" hidden>‹</button>
         </div>
       </div>
       <div id="guidesGrid" class="grid-2"></div>
@@ -246,9 +246,9 @@
 
       <div class="filter-pills-outer">
         <div class="hscroll-wrap" data-hscroll>
-          <button type="button" class="hscroll-btn is-right" data-hscroll-dir="right" aria-label="גלול ימינה" hidden>‹</button>
+          <button type="button" class="hscroll-btn is-right" data-hscroll-dir="right" aria-label="גלול ימינה" hidden>›</button>
           <div id="workoutSelectorPills" class="hscroll-track"></div>
-          <button type="button" class="hscroll-btn is-left" data-hscroll-dir="left" aria-label="גלול שמאלה" hidden>›</button>
+          <button type="button" class="hscroll-btn is-left" data-hscroll-dir="left" aria-label="גלול שמאלה" hidden>‹</button>
         </div>
       </div>
       <div id="activeWorkoutContainer"></div>
@@ -434,9 +434,9 @@
       </div>
       <div class="filter-pills-outer">
         <div class="hscroll-wrap" data-hscroll>
-          <button type="button" class="hscroll-btn is-right" data-hscroll-dir="right" aria-label="גלול ימינה" hidden>‹</button>
+          <button type="button" class="hscroll-btn is-right" data-hscroll-dir="right" aria-label="גלול ימינה" hidden>›</button>
           <div id="recipeFilterPills" class="hscroll-track"></div>
-          <button type="button" class="hscroll-btn is-left" data-hscroll-dir="left" aria-label="גלול שמאלה" hidden>›</button>
+          <button type="button" class="hscroll-btn is-left" data-hscroll-dir="left" aria-label="גלול שמאלה" hidden>‹</button>
         </div>
       </div>
       <div id="recipesGrid" class="grid-2" style="margin-bottom:22px;"></div>
@@ -566,6 +566,21 @@
     <button type="button" class="scroll-btn" id="scroll-bottom-btn" title="גלילה לתחתית הדף" aria-label="גלילה לתחתית הדף">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
     </button>
+  </div>
+
+  <!-- Floating Workout Rest Timer (מופעל בלחיצה על תגית מנוחה בכל תרגיל) -->
+  <div id="restTimerDock" class="rest-timer-dock" hidden role="status" aria-live="polite">
+    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+      <span class="rest-timer-num" id="restTimerVal">01:00</span>
+      <div style="min-width:0;">
+        <div style="font-size:0.75rem;color:var(--accent);font-weight:800;">⏱️ מנוחה בין סטים</div>
+        <div id="restTimerExName" style="font-size:0.78rem;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px;"></div>
+      </div>
+    </div>
+    <div style="display:flex;gap:6px;flex-shrink:0;">
+      <button type="button" id="restTimerAdd15Btn" class="btn btn-xs btn-soft">+15ש׳</button>
+      <button type="button" id="restTimerStopBtn" class="btn btn-xs btn-danger">✕</button>
+    </div>
   </div>
 
   <div id="toastContainer" aria-live="polite"></div>
