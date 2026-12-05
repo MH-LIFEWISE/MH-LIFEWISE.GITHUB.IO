@@ -199,23 +199,70 @@ function getCurrentStorageKey() {
   return STORAGE_GUEST_KEY;
 }
 
+let pendingRestoreScrollY = 0;
+let restoreGuardUntil = 0;
+
 function loadLocalUi() {
+  const today = todayIso();
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_UI_KEY) || "{}");
-    const today = todayIso();
     const isSameDay = raw.waterDate === today;
     return {
       waterDate: today,
       waterCups: isSameDay ? Number(raw.waterCups || 0) : 0,
-      lastTab: raw.lastTab || "today"
+      lastDailyResetDate: raw.lastDailyResetDate || "",
+      lastTab: raw.lastTab || "today",
+      activeGuideCat: raw.activeGuideCat || "הכל",
+      activeWorkoutId: raw.activeWorkoutId || "w-longevity-express",
+      activeRecipeMeal: raw.activeRecipeMeal || "הכל",
+      calorieDate: isSameDay && raw.calorieDate ? raw.calorieDate : today,
+      scrollY: Math.max(0, Number(raw.scrollY) || 0)
     };
   } catch {
-    return { waterDate: todayIso(), waterCups: 0, lastTab: "today" };
+    return {
+      waterDate: today,
+      waterCups: 0,
+      lastDailyResetDate: "",
+      lastTab: "today",
+      activeGuideCat: "הכל",
+      activeWorkoutId: "w-longevity-express",
+      activeRecipeMeal: "הכל",
+      calorieDate: today,
+      scrollY: 0
+    };
   }
 }
 
 function saveUi() {
   try { localStorage.setItem(STORAGE_UI_KEY, JSON.stringify(state.ui)); } catch (_) {}
+}
+
+function tryRestoreSavedScroll() {
+  if (pendingRestoreScrollY <= 0) return;
+  if (Date.now() > restoreGuardUntil) {
+    pendingRestoreScrollY = 0;
+    return;
+  }
+  const targetY = pendingRestoreScrollY;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (pendingRestoreScrollY <= 0) return;
+      window.scrollTo({ top: targetY, behavior: "instant" });
+      updateScrollDockFn();
+    });
+  });
+}
+
+function centerActivePillHorizontally(track) {
+  if (!track) return;
+  const active = track.querySelector(".active");
+  if (!active) return;
+  const trackRect = track.getBoundingClientRect();
+  const pillRect = active.getBoundingClientRect();
+  const offset = (pillRect.left + pillRect.width / 2) - (trackRect.left + trackRect.width / 2);
+  if (Math.abs(offset) > 8) {
+    track.scrollBy({ left: offset, behavior: "instant" });
+  }
 }
 
 function canEditNow() {
@@ -882,8 +929,14 @@ function renderGuides() {
     <button type="button" class="filter-pill ${c === state.activeGuideCat ? "active" : ""}" data-gcat="${escapeHtml(c)}">${escapeHtml(c)}</button>
   `).join("");
   pills.querySelectorAll("[data-gcat]").forEach((b) => {
-    b.onclick = () => { state.activeGuideCat = b.dataset.gcat; renderGuides(); };
+    b.onclick = () => {
+      state.activeGuideCat = b.dataset.gcat;
+      state.ui.activeGuideCat = state.activeGuideCat;
+      saveUi();
+      renderGuides();
+    };
   });
+  centerActivePillHorizontally(pills);
 
   const filtered = all
     .filter((g) => state.activeGuideCat === "הכל" || g.category === state.activeGuideCat)
@@ -1007,8 +1060,14 @@ function renderFitness() {
     <button type="button" class="filter-pill ${w.featured ? "featured-pill" : ""} ${w.id === state.activeWorkoutId ? "active" : ""}" data-wk-id="${escapeHtml(w.id)}">${escapeHtml(w.name)}</button>
   `).join("");
   pills.querySelectorAll("[data-wk-id]").forEach((b) => {
-    b.onclick = () => { state.activeWorkoutId = b.dataset.wkId; renderFitness(); };
+    b.onclick = () => {
+      state.activeWorkoutId = b.dataset.wkId;
+      state.ui.activeWorkoutId = state.activeWorkoutId;
+      saveUi();
+      renderFitness();
+    };
   });
+  centerActivePillHorizontally(pills);
 
   const wk = workouts.find((w) => w.id === state.activeWorkoutId);
   const doneCount = (wk.exercises || []).filter((e) => e.done).length;
@@ -1817,8 +1876,14 @@ function renderNutrition() {
     <button type="button" class="filter-pill ${ml === state.activeRecipeMeal ? "active" : ""}" data-rmeal="${escapeHtml(ml)}">${escapeHtml(ml)}</button>
   `).join("");
   rPills.querySelectorAll("[data-rmeal]").forEach((b) => {
-    b.onclick = () => { state.activeRecipeMeal = b.dataset.rmeal; renderNutrition(); };
+    b.onclick = () => {
+      state.activeRecipeMeal = b.dataset.rmeal;
+      state.ui.activeRecipeMeal = state.activeRecipeMeal;
+      saveUi();
+      renderNutrition();
+    };
   });
+  centerActivePillHorizontally(rPills);
 
   const rGrid = $("recipesGrid");
   rGrid.innerHTML = recipes
@@ -2744,17 +2809,27 @@ function goToHomeMain() {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-function switchTab(tab) {
+function switchTab(tab, { preserveScroll = false } = {}) {
   if (tab !== state.activeTab) stopAllInlineVideos();
   state.activeTab = tab;
   state.ui.lastTab = tab;
+  if (!preserveScroll) {
+    pendingRestoreScrollY = 0;
+    restoreGuardUntil = 0;
+    state.ui.scrollY = 0;
+  }
   saveUi();
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
   $(`view-${tab}`)?.classList.add("active");
   document.querySelectorAll("[data-tab]").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tab);
   });
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  centerActivePillHorizontally(document.querySelector(".desktop-tabs"));
+  if (preserveScroll) {
+    tryRestoreSavedScroll();
+  } else {
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
   refreshAllHorizontalScrollers();
   setTimeout(updateScrollDockFn, 120);
 }
@@ -2791,6 +2866,7 @@ function renderAll() {
   renderJournalAndHealth();
   updateTrashBadge();
   refreshAllHorizontalScrollers();
+  tryRestoreSavedScroll();
   setTimeout(updateScrollDockFn, 120);
 }
 
@@ -2951,10 +3027,16 @@ function bindEvents() {
     $(id)?.addEventListener("change", () => { updateNutritionCalc(); saveData("", { allowGuestLocal: true }); });
   });
 
-  $("calorieDateInput").onchange = (e) => { state.calorieDate = e.target.value || todayIso(); renderCalorieTracker(); };
-  $("calTodayBtn").onclick = () => { state.calorieDate = todayIso(); renderCalorieTracker(); };
-  $("calPrevDayBtn").onclick = () => { state.calorieDate = shiftIsoDate(state.calorieDate || todayIso(), -1); renderCalorieTracker(); };
-  $("calNextDayBtn").onclick = () => { state.calorieDate = shiftIsoDate(state.calorieDate || todayIso(), 1); renderCalorieTracker(); };
+  const setCalorieDate = (nextDate) => {
+    state.calorieDate = nextDate || todayIso();
+    state.ui.calorieDate = state.calorieDate;
+    saveUi();
+    renderCalorieTracker();
+  };
+  $("calorieDateInput").onchange = (e) => setCalorieDate(e.target.value);
+  $("calTodayBtn").onclick = () => setCalorieDate(todayIso());
+  $("calPrevDayBtn").onclick = () => setCalorieDate(shiftIsoDate(state.calorieDate || todayIso(), -1));
+  $("calNextDayBtn").onclick = () => setCalorieDate(shiftIsoDate(state.calorieDate || todayIso(), 1));
 
   $("aiFoodAnalyzeBtn").onclick = () => analyzeFoodWithAi();
   $("aiAnalyzeDayBtn").onclick = analyzeDayWithAi;
@@ -3208,6 +3290,30 @@ function bindEvents() {
   initHorizontalScrollers();
   initSmartScrollDock();
 
+  // שמירה אוטומטית של מיקום הגלילה המדויק להמשך רציף בחזרה לאתר
+  let scrollSaveTimer = null;
+  const persistScrollNow = (force = false) => {
+    if (!force && pendingRestoreScrollY > 0 && Date.now() < restoreGuardUntil) return;
+    state.ui.scrollY = Math.max(0, Math.round(window.scrollY || 0));
+    saveUi();
+  };
+  const cancelPendingRestore = () => {
+    if (pendingRestoreScrollY > 0) {
+      pendingRestoreScrollY = 0;
+      restoreGuardUntil = 0;
+    }
+  };
+  window.addEventListener("wheel", cancelPendingRestore, { passive: true });
+  window.addEventListener("touchmove", cancelPendingRestore, { passive: true });
+  window.addEventListener("scroll", () => {
+    clearTimeout(scrollSaveTimer);
+    scrollSaveTimer = setTimeout(() => persistScrollNow(false), 140);
+  }, { passive: true });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") persistScrollNow(true);
+  });
+  window.addEventListener("pagehide", () => persistScrollNow(true));
+
   // PWA Install + Service Worker
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
@@ -3242,12 +3348,20 @@ function autoResetDailyChecklistIfNewDay() {
 }
 
 function boot() {
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  state.activeGuideCat = state.ui.activeGuideCat || "הכל";
+  state.activeWorkoutId = state.ui.activeWorkoutId || "w-longevity-express";
+  state.activeRecipeMeal = state.ui.activeRecipeMeal || "הכל";
+  state.calorieDate = state.ui.calorieDate || todayIso();
+  pendingRestoreScrollY = Math.max(0, Number(state.ui.scrollY) || 0);
+  restoreGuardUntil = pendingRestoreScrollY > 0 ? Date.now() + 4500 : 0;
+
   autoResetDailyChecklistIfNewDay();
   bindEvents();
   renderAll();
   updateTimerDisplay();
-  switchTab(state.ui.lastTab || "today");
- initFirebaseCloud();
+  switchTab(state.ui.lastTab || "today", { preserveScroll: true });
+  initFirebaseCloud();
 
   // הצגת הודעת זכויות היוצרים בכניסה ראשונה בלבד (לא קופצת לאדמין)
   setTimeout(() => {
