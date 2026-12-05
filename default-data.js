@@ -348,7 +348,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "3 דקות רצופות",
           "rest": "45 ש׳ לפני תרגיל 2",
           "tip": "מעורר נוזל סינוביאלי במפרקים ומכין עמוד שדרה, ירכיים וכתפיים לעומס בטוח ללא פציעות.",
-          "video": "https://youtu.be/vuyUwtHl694?si=RM0u-p8-TBgdBJVW",
+          "video": "https://youtu.be/oMDrs7dPtxI",
           "done": false
         },
         {
@@ -427,7 +427,7 @@ export const DEFAULT_LIFE_DATA = {
           "reps": "10 חזרות איטיות",
           "rest": "15–20 ש׳ בסיום",
           "tip": "בנשיפה: קמר גב מעלה וראש מטה (חתול). בשאיפה: קער גב בעדינות והרם חזה ומבט קדימה/מעלה (פרה).",
-          "video": "https://youtu.be/vuyUwtHl694?si=RM0u-p8-TBgdBJVW",
+          "video": "https://youtu.be/oMDrs7dPtxI",
           "done": false
         },
         {
