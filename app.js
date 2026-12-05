@@ -160,17 +160,24 @@ function mergeWithDefaults(parsed) {
     if (lonWk) merged.workouts = [deepClone(lonWk), ...(merged.workouts || [])];
   }
 
-  // השלמה אוטומטית של זמני מנוחה מדעיים (ACSM) במקום "-" גם לנתונים שכבר שמורים בענן
+  // השלמה אוטומטית של זמני מנוחה וסרטוני YouTube (והחלפת קישורי verywellfit 404) גם בנתונים שכבר שמורים בענן
   const defaultRestById = new Map();
+  const defaultVideoById = new Map();
   (base.workouts || []).forEach((bw) => {
     (bw.exercises || []).forEach((be) => {
       if (be.id && be.rest && be.rest !== "-") defaultRestById.set(be.id, be.rest);
+      if (be.id && be.video) defaultVideoById.set(be.id, be.video);
     });
   });
   (merged.workouts || []).forEach((w) => {
     (w.exercises || []).forEach((ex) => {
       const r = String(ex.rest || "").trim();
       if (!r || r === "-") ex.rest = defaultRestById.get(ex.id) || "45–60 ש׳";
+      const v = String(ex.video || "").trim();
+      if (!v || /verywellfit\.com/i.test(v)) {
+        const verifiedVid = defaultVideoById.get(ex.id);
+        if (verifiedVid) ex.video = verifiedVid;
+      }
     });
   });
 
