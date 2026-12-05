@@ -112,7 +112,7 @@
     </div>
 
     <div class="search-bar-wrap">
-      <input type="search" id="globalSearchInput" class="search-input" placeholder="🔍 חפש בכל האתר (אריכות ימים, שיניים, סקוואט, קריאטין, רכב, פחת...)">
+      <input type="search" id="globalSearchInput" class="search-input" placeholder="🔍 חפש באתר: שיניים, סקוואט, קלוריות, רכב...">
       <button type="button" id="clearGlobalSearchBtn" class="search-clear-icon" title="נקה חיפוש" hidden>✕</button>
     </div>
 
@@ -322,7 +322,7 @@
           </div>
           <div class="form-group" style="margin-bottom:8px;">
             <label for="calcDietPrefsInput">העדפות תזונה / מגבלות לתפריטי AI</label>
-            <input type="text" id="calcDietPrefsInput" class="input-field" placeholder="למשל: כשר, מהיר להכנה, ללא לקטוז, אוהב עוף/סלמון/עדשים...">
+            <textarea id="calcDietPrefsInput" rows="2" class="input-field" placeholder="למשל: כשר, מהיר להכנה, ללא לקטוז, אוהב עוף/סלמון/עדשים..."></textarea>
           </div>
           <div id="calcOutputBox" class="guide-note" style="margin-top:4px;"></div>
         </div>
@@ -394,7 +394,7 @@
 
           <div class="form-group" style="margin-bottom:8px;">
             <label for="aiFoodInput">מה אכלת? (טקסט חופשי מפורט — ככל שתדייק בכמות, החישוב יהיה מדויק יותר)</label>
-            <textarea id="aiFoodInput" rows="2" class="input-field" placeholder="לדוגמה: 150 גרם חזה עוף צלוי, כוס אורז בסמטי מבושל, סלט ירקות עם כף שמן זית וטחינה..."></textarea>
+            <textarea id="aiFoodInput" rows="3" class="input-field" placeholder="לדוגמה: 150 ג׳ חזה עוף צלוי, כוס אורז בסמטי מבושל, סלט ירקות עם כף שמן זית וטחינה..."></textarea>
           </div>
 
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -423,8 +423,8 @@
             <p class="card-subtitle">בונה תפריט מלא (בוקר, צהריים, ערב וביניים) שמכויל בדיוק ליעד הקלורי, החלבון וההעדפות שלך.</p>
           </div>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-          <input type="text" id="aiPlanFocusInput" class="input-field" style="flex:1;min-width:220px;" placeholder="בקשה מיוחדת לתפריט (אופציונלי): למשל יום אימון, מהיר לעבודה, עשיר בסלמון, צמחוני...">
+        <div class="ai-plan-form-row">
+          <textarea id="aiPlanFocusInput" rows="2" class="input-field" placeholder="בקשה מיוחדת (אופציונלי): למשל יום אימון, מהיר לעבודה, עשיר בסלמון, צמחוני..."></textarea>
           <button type="button" id="aiPlanGenerateBtn" class="btn btn-sm btn-primary">✨ צור לי תפריט מותאם אישית</button>
         </div>
         <div id="aiPlanStatus" style="font-size:0.84rem;color:var(--accent);margin-bottom:8px;"></div>
@@ -549,14 +549,11 @@
     </section>
  </main>
 
-  <!-- Copyright Footer -->
+  <!-- Minimal Legal Copyright Footer -->
   <footer class="site-footer" id="siteFooter">
     <div class="container site-footer-inner">
-      <div class="footer-copy-text">
-        <strong>© <span id="footerCopyrightYear">2026</span> כל הזכויות שמורות למאיר חדד (Meir Hadad) — MH Life OS.</strong>
-        <span>אין להעתיק, לשכפל, להפיץ או לעשות שימוש באתר, בקוד, בעיצוב או בתכניו ללא אישור מראש ובכתב.</span>
-      </div>
-      <button type="button" id="openLegalModalBtn" class="btn btn-xs">⚖️ זכויות יוצרים ותנאי שימוש</button>
+      <span>© <span id="footerCopyrightYear">2026</span> מאיר חדד — כל הזכויות שמורות. העתקה או שימוש ללא רשות אסורים.</span>
+      <button type="button" id="openLegalModalBtn" class="footer-legal-link">תנאי שימוש וזכויות ⚖️</button>
     </div>
   </footer>
 
