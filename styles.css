@@ -631,6 +631,14 @@ body:has(.modal-backdrop.open) .scroll-dock { opacity: 0; pointer-events: none; 
 /* =========================================================================
    Responsive Breakpoints (Tablet & Full Smartphone Optimization)
    ========================================================================= */
+@media (max-width: 1080px) {
+  .sync-pill { display: none; }
+  .brand-sub { max-width: 170px; }
+  .header-top-row { flex-wrap: wrap; row-gap: 6px; }
+  .header-actions-wrap { flex-wrap: wrap; justify-content: flex-end; }
+  .header-actions { flex-wrap: wrap; }
+}
+
 @media (max-width: 960px) {
   .tools-grid, .grid-3, .grid-2 { grid-template-columns: 1fr; }
 }
@@ -732,7 +740,147 @@ body:has(.modal-backdrop.open) .scroll-dock { opacity: 0; pointer-events: none; 
   border: 1px solid var(--border); margin-top: 8px; flex-wrap: wrap;
 }
 
+/* =========================================================================
+   Inline Exercise Video Player & Floating Rest Timer
+   ========================================================================= */
+.rest-pill-btn {
+  cursor: pointer;
+  transition: transform 0.16s ease, filter 0.16s ease, border-color 0.16s ease;
+}
+.rest-pill-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.12);
+  border-color: var(--warm);
+}
+.rest-pill-btn:active { transform: scale(0.95); }
+
+.inline-video-box {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  aspect-ratio: 16 / 9;
+  margin-top: 10px;
+  border-radius: 13px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #0a181c, #142a30);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+.inline-video-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.8;
+  transition: transform 0.3s ease, opacity 0.25s ease;
+}
+.inline-video-box:hover .inline-video-thumb {
+  transform: scale(1.03);
+  opacity: 0.92;
+}
+.inline-video-play-btn {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: radial-gradient(circle, rgba(11, 19, 22, 0.22) 0%, rgba(11, 19, 22, 0.62) 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #ffffff;
+  cursor: pointer;
+}
+.inline-play-circle {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #091714;
+  font-size: 1.35rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-right: 3px;
+  box-shadow: 0 6px 24px rgba(110, 196, 168, 0.55);
+  transition: transform 0.2s ease, filter 0.2s ease;
+}
+.inline-video-play-btn:hover .inline-play-circle {
+  transform: scale(1.08);
+  filter: brightness(1.08);
+}
+.inline-play-label {
+  font-size: 0.79rem;
+  font-weight: 800;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgba(11, 19, 22, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.inline-video-box iframe,
+.inline-video-box video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.inline-video-stop {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 5;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(11, 19, 22, 0.85);
+  color: #ffffff;
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.rest-timer-dock {
+  position: fixed;
+  bottom: 22px;
+  left: 16px;
+  z-index: 940;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(15, 30, 35, 0.96);
+  border: 1.5px solid var(--accent);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  max-width: calc(100vw - 84px);
+  animation: fadeUp 0.22s ease;
+}
+body.light-mode .rest-timer-dock {
+  background: rgba(255, 255, 255, 0.97);
+}
+.rest-timer-num {
+  font-size: 1.35rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  min-width: 58px;
+}
+
 @media (max-width: 720px) {
   .macro-bars-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cal-date-nav { width: 100%; justify-content: space-between; }
+  .inline-video-box { max-width: 100%; }
+  .rest-timer-dock {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    left: 10px;
+    right: 60px;
+    max-width: none;
+  }
 }
