@@ -1,7 +1,7 @@
-// MH Life OS — מאגר נתוני ברירת מחדל מאומתים (כולל תוכנית אריכות ימים במינימום זמן)
+// MH-LIFEWISE — מאגר נתוני ברירת מחדל מאומתים (כולל תוכנית אריכות ימים במינימום זמן)
 export const DEFAULT_LIFE_DATA = {
   "meta": {
-    "brandName": "MH Life OS",
+    "brandName": "MH-LIFEWISE",
     "subtitle": "המרכז השקט לחיים בריאים, מאורגנים וארוכים",
     "motto": "התחל בקטן — התמדה רגועה לאורך שנים מנצחת שלמות ליום אחד.",
     "heroBanner": "./calm-hero.svg",
