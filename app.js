@@ -1418,7 +1418,7 @@ async function runNutritionAi(systemPrompt, userPrompt, { imageBase64 = null } =
       engine: "Groq (Llama 3.3)"
     }) : null,
     openrouter: cfg.openrouter ? async () => ({
-      text: await callOpenAiCompat("https://openrouter.ai/api/v1/chat/completions", cfg.openrouter, "openrouter/free", { "HTTP-Referer": location.origin, "X-Title": "MH Life OS" }),
+      text: await callOpenAiCompat("https://openrouter.ai/api/v1/chat/completions", cfg.openrouter, "openrouter/free", { "HTTP-Referer": location.origin, "X-Title": "MH-LIFEWISE" }),
       engine: "OpenRouter"
     }) : null,
     free: callKeylessFree
@@ -3441,7 +3441,7 @@ function bindEvents() {
     if (!canEditNow()) { e.target.value = ""; openModal("authRequiredModal"); return; }
     try {
       const parsed = JSON.parse(await file.text());
-      if (!parsed.dailyPhases || !parsed.guides) throw new Error("קובץ לא תואם ל-MH Life OS");
+      if (!parsed.dailyPhases || !parsed.guides) throw new Error("קובץ לא תואם ל-MH-LIFEWISE");
       state.data = mergeWithDefaults(parsed);
       saveData("✅ הגיבוי שוחזר בהצלחה!"); renderAll(); closeModal("cloudModal");
     } catch (err) { showToast("❌ שגיאה בייבוא: " + err.message, true); }
