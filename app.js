@@ -899,6 +899,11 @@ function applyCmsCustomCode(forceRunJs = false) {
   }
 }
 
+function getCmsTextValue(key, fallback) {
+  const val = ensureCms().textOverrides?.[key];
+  return (val !== undefined && val !== "") ? val : fallback;
+}
+
 function registerInlineCmsTextTargets() {
   const map = [
     ["toolWaterTitle", "#view-today .tools-grid > .tool-card:nth-child(1) .tool-title > span:first-child"],
@@ -952,6 +957,53 @@ function registerInlineCmsTextTargets() {
     } else {
       assignTarget(document.querySelector(sel), key);
     }
+  });
+
+  // סריקה אוטומטית מלאה של כל טקסט סטטי, תווית, כפתור והסבר בכל הלשוניות
+  const skipContainers = [
+    ".calm-banner", ".section-bar", ".edit-controls", ".hscroll-btn",
+    "#dailyPhasesGrid", "#guidesGrid", "#guideFilterPills", "#workoutSelectorPills",
+    "#activeWorkoutContainer", "#nutritionPrinciplesList", "#recipeFilterPills",
+    "#recipesGrid", "#foodGroupsGrid", "#supplementsGrid", "#maintenanceGrid",
+    "#checklistsGrid", "#checkupsGrid", "#journalHistoryList", "#painHistoryList",
+    "#calorieLogList", "#aiMealPlansList", "#waterCupsWrap", "#macroBarsWrap",
+    "#calcOutputBox", "#aiDayAdviceBox", "#globalSearchResults", "#aiFoodImgPreviewWrap",
+    ".preset-row", ".cal-date-nav"
+  ].join(",");
+
+  const skipIds = new Set([
+    "todayProgressPct", "todayProgressSub", "waterSummaryText", "focusTimerDisplay",
+    "calSummaryBadge", "calProgressMainLabel", "calRemainingLabel",
+    "aiFoodStatus", "aiPlanStatus", "timerStartBtn", "timerResetBtn", "clearGlobalSearchBtn"
+  ]);
+
+  document.querySelectorAll("main section.view").forEach((viewEl) => {
+    const viewId = viewEl.id || "view";
+    let autoIdx = 0;
+
+    viewEl.querySelectorAll("h1, h2, h3, h4, p, label, span, div, button, a").forEach((el) => {
+      if (el.dataset.cmsText) return;
+      if (el.id && skipIds.has(el.id)) return;
+      if (el.closest(skipContainers)) return;
+      if (el.matches(".cms-inline-edit-btn, .banner-edit-btn")) return;
+      if (el.children.length > 0) return;
+      const txt = el.textContent.trim();
+      if (txt.length < 2) return;
+
+      let key;
+      if (el.id) key = `id:${el.id}`;
+      else if (el.tagName === "LABEL" && el.getAttribute("for")) key = `label:${el.getAttribute("for")}`;
+      else key = `auto:${viewId}:${el.tagName.toLowerCase()}:${autoIdx++}`;
+
+      assignTarget(el, key);
+    });
+
+    // תמיכה גם בעריכת טקסט רמז (Placeholder) של כל שדות הקלט
+    viewEl.querySelectorAll("input[placeholder], textarea[placeholder]").forEach((inp) => {
+      if (!inp.id || inp.dataset.cmsPlaceholderKey) return;
+      inp.dataset.cmsPlaceholderKey = `ph:${inp.id}`;
+      inp.dataset.cmsDefaultPlaceholder = inp.placeholder || "";
+    });
   });
 }
 
@@ -1184,12 +1236,19 @@ function applyCmsToDom() {
     `;
   }
 
-  // 10. עקיפות טקסט חופשיות ([data-cms-text])
+  // 10. עקיפות טקסט חופשיות ([data-cms-text] ו-Placeholders)
   const overrides = cms.textOverrides || {};
   document.querySelectorAll("[data-cms-text]").forEach((el) => {
+    if (state.breathRunning && (el.id === "breathOrb" || el.id === "breathInstruction" || el.id === "breathToggleBtn")) return;
+    if (state.timerRunning && el.id === "timerLabelTag") return;
     const key = el.dataset.cmsText;
     const custom = overrides[key];
     el.textContent = (custom !== undefined && custom !== "") ? custom : (el.dataset.cmsDefaultText || el.textContent);
+  });
+  document.querySelectorAll("[data-cms-placeholder-key]").forEach((inp) => {
+    const phKey = inp.dataset.cmsPlaceholderKey;
+    const customPh = overrides[phKey];
+    inp.placeholder = (customPh !== undefined && customPh !== "") ? customPh : (inp.dataset.cmsDefaultPlaceholder || "");
   });
 
   // 11. הסתרה/הצגה של פאנלים מותאמים (באנרים וכרטיסים קבועים)
@@ -1439,10 +1498,10 @@ function stopBreathing() {
   if (orb) {
     orb.style.transition = "transform 0.35s ease, box-shadow 0.35s ease";
     orb.className = "breath-orb";
-    orb.textContent = "רוגע";
+    orb.textContent = getCmsTextValue("id:breathOrb", orb.dataset.cmsDefaultText || "רוגע");
   }
-  if ($("breathToggleBtn")) $("breathToggleBtn").textContent = "▶️ התחל נשימה";
-  if ($("breathInstruction")) $("breathInstruction").textContent = "לחץ להתחלת נשימה מודעת";
+  if ($("breathToggleBtn")) $("breathToggleBtn").textContent = getCmsTextValue("id:breathToggleBtn", $("breathToggleBtn").dataset.cmsDefaultText || "▶️ התחל נשימה");
+  if ($("breathInstruction")) $("breathInstruction").textContent = getCmsTextValue("id:breathInstruction", $("breathInstruction").dataset.cmsDefaultText || "לחץ להתחלת נשימה מודעת");
 }
 
 function startBreathing() {
@@ -5136,15 +5195,35 @@ function closeCmsContextMenu() {
 function openDirectTextOverrideEditor(el, title = "✏️ עריכת טקסט") {
   const key = el.dataset.cmsText;
   if (!key) return;
-  const curVal = ensureCms().textOverrides?.[key] ?? el.textContent.trim();
+  const cms = ensureCms();
+  const curVal = cms.textOverrides?.[key] ?? el.textContent.trim();
+  const linkedField = (el.tagName === "LABEL" && el.htmlFor) ? $(el.htmlFor) : null;
+  const hasPlaceholder = Boolean(linkedField && linkedField.dataset.cmsPlaceholderKey);
+
+  const fields = [
+    { name: "text", label: "טקסט חדש (השאר ריק לאיפוס לברירת המחדל)", type: "textarea", rows: 2, value: curVal }
+  ];
+  if (hasPlaceholder) {
+    const phKey = linkedField.dataset.cmsPlaceholderKey;
+    const curPh = cms.textOverrides?.[phKey] ?? linkedField.placeholder ?? "";
+    fields.push({ name: "placeholder", label: "טקסט רמז (Placeholder) בתוך השדה (ריק = ברירת מחדל)", type: "textarea", rows: 2, value: curPh });
+  }
+
   openEditorModal({
     title,
-    fields: [{ name: "text", label: "טקסט חדש (השאר ריק לאיפוס לברירת המחדל)", type: "textarea", rows: 2, value: curVal }],
+    fields,
     onSave: (v) => {
-      const cms = ensureCms();
+      const c = ensureCms();
       const clean = v.text.trim();
-      if (clean) cms.textOverrides[key] = clean;
-      else delete cms.textOverrides[key];
+      if (clean) c.textOverrides[key] = clean;
+      else delete c.textOverrides[key];
+
+      if (hasPlaceholder) {
+        const phKey = linkedField.dataset.cmsPlaceholderKey;
+        const cleanPh = (v.placeholder || "").trim();
+        if (cleanPh) c.textOverrides[phKey] = cleanPh;
+        else delete c.textOverrides[phKey];
+      }
       saveData("✅ הטקסט עודכן");
       applyCmsToDom();
     }
@@ -5651,6 +5730,28 @@ function resolveEditableTarget(rawEl) {
     if (titleTarget) actions.push({ icon: "✏️", label: "ערוך כותרת הפאנל", primary: true, run: () => openDirectTextOverrideEditor(titleTarget, "✏️ עריכת כותרת פאנל") });
     if (subTarget) actions.push({ icon: "📝", label: "ערוך תיאור הפאנל", run: () => openDirectTextOverrideEditor(subTarget, "📝 עריכת תיאור פאנל") });
 
+    const orphanPh = card.querySelector("#aiPlanFocusInput[data-cms-placeholder-key]");
+    if (orphanPh) {
+      actions.push({
+        icon: "💬",
+        label: "ערוך טקסט רמז (Placeholder) בשדה הבקשה",
+        run: () => {
+          const phKey = orphanPh.dataset.cmsPlaceholderKey;
+          openEditorModal({
+            title: "💬 עריכת טקסט רמז בשדה",
+            fields: [{ name: "ph", label: "טקסט רמז (ריק = ברירת מחדל)", type: "textarea", rows: 2, value: ensureCms().textOverrides?.[phKey] ?? orphanPh.placeholder ?? "" }],
+            onSave: (v) => {
+              const c = ensureCms();
+              if (v.ph.trim()) c.textOverrides[phKey] = v.ph.trim();
+              else delete c.textOverrides[phKey];
+              saveData("✅ עודכן");
+              applyCmsToDom();
+            }
+          });
+        }
+      });
+    }
+
     if (card.querySelector("#calSummaryBadge")) {
       actions.push({ icon: "👁️", label: "הסתר פאנל קלוריות AI", danger: true, run: () => { ensureCms().widgets.showAiCalories = false; saveData("פאנל קלוריות AI הוסתר (ניתן להחזיר בסטודיו)"); applyCmsToDom(); } });
     } else if (card.querySelector("#aiPlanGenerateBtn")) {
@@ -5691,6 +5792,25 @@ function resolveEditableTarget(rawEl) {
 function openCmsContextMenu(targetEl, clientX, clientY) {
   const resolved = resolveEditableTarget(targetEl);
   if (!resolved || !resolved.actions?.length) return;
+
+  // אם המשתמש לחץ ספציפית על טקסט עריך בתוך פאנל — עריכה ישירה שלו מופיעה בראש התפריט
+  const exactTextEl = targetEl?.closest?.("[data-cms-text]");
+  if (exactTextEl && exactTextEl !== resolved.el) {
+    const rawTxt = exactTextEl.textContent.trim();
+    const snippet = rawTxt.slice(0, 32) + (rawTxt.length > 32 ? "…" : "");
+    const actionsCopy = resolved.actions.map((a) => ({ ...a, primary: false }));
+    actionsCopy.unshift(
+      {
+        icon: "✏️",
+        label: `ערוך טקסט זה: "${snippet}"`,
+        primary: true,
+        run: () => openDirectTextOverrideEditor(exactTextEl, "✏️ עריכת טקסט ישירה")
+      },
+      { sep: true }
+    );
+    resolved.actions = actionsCopy;
+    resolved.el = exactTextEl;
+  }
 
   closeCmsContextMenu();
   const backdrop = $("cmsContextBackdrop");
@@ -5993,27 +6113,23 @@ function bindEvents() {
 
   document.addEventListener("click", (e) => {
     if (!state.editMode || !document.body.classList.contains("cms-text-edit-mode")) return;
+    if (e.target.closest(".modal-backdrop, #cmsContextBackdrop")) return;
+
+    const bannerText = e.target.closest(".calm-banner .calm-banner-eyebrow, .calm-banner h2, .calm-banner p");
+    if (bannerText) {
+      const bKey = bannerText.closest("section.view")?.id?.replace("view-", "") || "today";
+      e.preventDefault();
+      e.stopPropagation();
+      openBannerTextEditor(bKey);
+      return;
+    }
+
     const target = e.target.closest("[data-cms-text]");
-    if (!target || target.closest(".modal-backdrop")) return;
+    if (!target) return;
     if (target.matches("button, a") || target.closest("button, a")) return;
     e.preventDefault();
     e.stopPropagation();
-    const key = target.dataset.cmsText;
-    const curVal = ensureCms().textOverrides?.[key] ?? target.textContent.trim();
-    openEditorModal({
-      title: "🎯 עריכת טקסט ישירה",
-      fields: [
-        { name: "text", label: "טקסט חדש (השאר ריק לאיפוס לברירת המחדל)", type: "textarea", rows: 2, value: curVal }
-      ],
-      onSave: (v) => {
-        const cms = ensureCms();
-        const clean = v.text.trim();
-        if (clean) cms.textOverrides[key] = clean;
-        else delete cms.textOverrides[key];
-        saveData("✅ הטקסט עודכן");
-        applyCmsToDom();
-      }
-    });
+    openDirectTextOverrideEditor(target, "🎯 עריכת טקסט ישירה");
   }, true);
 
   $("brandIconUploadInput")?.addEventListener("change", async (e) => {
