@@ -151,8 +151,8 @@ body.light-mode .top-header.is-scrolled {
 }
 
 .brand-wrap {
-  display: inline-flex; align-items: center; gap: 10px; min-width: 0;
-  cursor: pointer; padding: 3px 6px 3px 4px; border-radius: 13px;
+  display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto;
+  cursor: pointer; padding: 4px 6px 4px 4px; border-radius: 13px;
   transition: background var(--ease), transform var(--ease);
   user-select: none;
 }
@@ -162,9 +162,9 @@ body.light-mode .top-header.is-scrolled {
   width: 40px; height: 40px; border-radius: 11px; flex-shrink: 0;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
 }
-.brand-text { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
-.brand-name { font-size: 1.12rem; font-weight: 900; color: var(--text); letter-spacing: -0.01em; white-space: nowrap; }
-.brand-sub { font-size: 0.74rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+.brand-text { display: flex; flex-direction: column; gap: 2px; line-height: 1.25; min-width: 0; flex: 1; }
+.brand-name { font-size: 1.12rem; font-weight: 900; color: var(--text); letter-spacing: -0.01em; line-height: 1.18; overflow-wrap: break-word; }
+.brand-sub { font-size: 0.76rem; color: var(--text-muted); line-height: 1.35; white-space: normal; overflow-wrap: break-word; text-wrap: balance; }
 
 .header-actions-wrap {
   display: flex; align-items: center; gap: 6px; min-width: 0;
@@ -379,13 +379,14 @@ body.edit-mode .banner-edit-btn { display: inline-flex; align-items: center; gap
   margin-bottom: 10px; flex-wrap: wrap;
 }
 .card-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.card-title { margin: 0; font-size: 1.05rem; font-weight: 800; color: var(--text); line-height: 1.32; }
-.card-subtitle { margin: 3px 0 0; font-size: 0.84rem; color: var(--text-muted); }
+.card-title { margin: 0; font-size: 1.05rem; font-weight: 800; color: var(--text); line-height: 1.32; overflow-wrap: break-word; }
+.card-subtitle { margin: 3px 0 0; font-size: 0.84rem; color: var(--text-muted); overflow-wrap: break-word; }
 
 .tag-pill {
-  display: inline-flex; align-items: center; gap: 4px;
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
   padding: 2px 9px; border-radius: 999px; font-size: 0.73rem; font-weight: 700;
   background: var(--accent-soft); color: var(--accent); border: 1px solid rgba(110,196,168,0.22);
+  white-space: normal; overflow-wrap: break-word;
 }
 .tag-pill.warm { background: var(--warm-soft); color: var(--warm); border-color: rgba(223,190,143,0.3); }
 .tag-pill.danger { background: var(--danger-soft); color: var(--danger); border-color: rgba(226,120,120,0.3); }
@@ -657,7 +658,6 @@ body:has(.modal-backdrop.open) .scroll-dock { opacity: 0; pointer-events: none; 
    ========================================================================= */
 @media (max-width: 1080px) {
   .sync-pill { display: none; }
-  .brand-sub { max-width: 170px; }
   .header-top-row { flex-wrap: wrap; row-gap: 6px; }
   .header-actions-wrap { flex-wrap: wrap; justify-content: flex-end; }
   .header-actions { flex-wrap: wrap; }
@@ -675,10 +675,12 @@ body:has(.modal-backdrop.open) .scroll-dock { opacity: 0; pointer-events: none; 
   .mobile-quick-bar { display: block; }
   .sync-pill { display: none; }
 
-  .header-top-row { min-height: 52px; padding-block: 6px; gap: 8px; }
-  .brand-icon { width: 34px; height: 34px; border-radius: 10px; }
+  .header-top-row { flex-wrap: nowrap; align-items: center; min-height: 54px; padding-block: 7px; gap: 8px; }
+  .header-actions-wrap { flex-wrap: nowrap; flex-shrink: 0; }
+  .brand-wrap { flex: 1 1 auto; min-width: 0; gap: 8px; padding: 2px 4px; }
+  .brand-icon { width: 36px; height: 36px; border-radius: 10px; }
   .brand-name { font-size: 1.02rem; }
-  .brand-sub { max-width: 145px; font-size: 0.69rem; }
+  .brand-sub { font-size: 0.72rem; line-height: 1.32; }
 
   .calm-banner { min-height: 150px; border-radius: 16px; margin-bottom: 14px; }
   .calm-banner-content { padding: 15px; gap: 12px; }
@@ -1221,15 +1223,20 @@ body.light-mode .floating-edit-dock {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  overflow: hidden;
+  flex-wrap: wrap;
 }
 .edit-dock-sync {
   font-size: 0.78rem;
   font-weight: 800;
   color: var(--accent);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+}
+@media (max-width: 350px) {
+  .header-top-row { flex-wrap: wrap; }
+  .brand-wrap { flex: 1 1 100%; }
+  .header-actions-wrap { margin-inline-start: auto; }
 }
 .edit-dock-sync.is-saving { color: var(--warm); }
 .edit-dock-sync.is-error { color: var(--danger); }
@@ -1342,17 +1349,26 @@ body.edit-mode select {
   font-size: 0.9rem;
   font-weight: 900;
   color: var(--accent);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.32;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 .cms-ctx-sub {
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.38;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
+```[cite: 16]
+
+---
+
+### 2. קובץ `index.html` — הסרת חיתוך משם התרגיל בטיימר המנוחה הצף
+
+**מצא:**
+```html
+        <div id="restTimerExName" style="font-size:0.78rem;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px;"></div>
 .cms-ctx-actions {
   padding: 8px;
   display: flex;
