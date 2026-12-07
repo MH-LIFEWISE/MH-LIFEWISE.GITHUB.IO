@@ -436,6 +436,98 @@ function initSmartScrollDock() {
 }
 
 // =========================================================================
+// Smart Auto-Hide Top Header (Hide on Scroll Down, Reveal on Scroll Up)
+// =========================================================================
+let resetHeaderVisibilityFn = () => {};
+
+function initAutoHideHeader() {
+  const header = document.querySelector(".top-header");
+  if (!header) return;
+
+  let lastY = Math.max(0, window.scrollY || 0);
+  let anchorY = lastY;
+  let lastDir = 0; // 1 = למטה, -1 = למעלה
+  let ticking = false;
+  let hidden = false;
+
+  const setHidden = (nextHidden) => {
+    if (hidden === nextHidden) return;
+    hidden = nextHidden;
+    header.classList.toggle("is-hidden", hidden);
+  };
+
+  const resetHeader = () => {
+    const y = Math.max(0, window.scrollY || 0);
+    lastY = y;
+    anchorY = y;
+    lastDir = 0;
+    header.classList.toggle("is-scrolled", y > 10);
+    setHidden(false);
+  };
+
+  resetHeaderVisibilityFn = resetHeader;
+
+  const onScrollFrame = () => {
+    ticking = false;
+    if (document.querySelector(".modal-backdrop.open")) return;
+
+    const y = Math.max(0, window.scrollY || 0);
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const headerHeight = header.offsetHeight || 76;
+    const hideThreshold = Math.max(72, headerHeight);
+
+    header.classList.toggle("is-scrolled", y > 10);
+
+    if (maxScroll < 140 || y <= 16) {
+      setHidden(false);
+      lastY = y;
+      anchorY = y;
+      lastDir = 0;
+      return;
+    }
+
+    const delta = y - lastY;
+    if (Math.abs(delta) < 1) return;
+
+    // מונע חשיפה מקרית מקפיצת קצה (overscroll bounce) בתחתית הדף במובייל
+    if (y >= maxScroll - 6 && delta < 0) {
+      lastY = y;
+      return;
+    }
+
+    const dir = delta > 0 ? 1 : -1;
+    if (dir !== lastDir) {
+      lastDir = dir;
+      anchorY = lastY;
+    }
+
+    const travel = Math.abs(y - anchorY);
+
+    if (dir === 1 && y > hideThreshold && travel >= 14) {
+      setHidden(true);
+    } else if (dir === -1 && travel >= 18) {
+      setHidden(false);
+    }
+
+    lastY = y;
+  };
+
+  window.addEventListener("scroll", () => {
+    if (!ticking) {
+      ticking = true;
+      requestAnimationFrame(onScrollFrame);
+    }
+  }, { passive: true });
+
+  window.addEventListener("resize", () => {
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    if (maxScroll < 140 || (window.scrollY || 0) <= 16) resetHeader();
+  }, { passive: true });
+
+  resetHeader();
+}
+
+// =========================================================================
 // Dynamic Editor Modal Builder
 // =========================================================================
 let currentEditorOnSubmit = null;
@@ -3029,6 +3121,7 @@ function switchTab(tab, { preserveScroll = false, fromBack = false, skipHistory 
   if (preserveScroll) {
     tryRestoreSavedScroll();
   } else {
+    resetHeaderVisibilityFn();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   refreshAllHorizontalScrollers();
@@ -3487,9 +3580,10 @@ function bindEvents() {
     }
   };
 
-  // Horizontal Scrollers + Smart Scroll Up/Down Dock
+  // Horizontal Scrollers + Smart Scroll Up/Down Dock + Auto-Hide Header
   initHorizontalScrollers();
   initSmartScrollDock();
+  initAutoHideHeader();
 
   // שמירה אוטומטית של מיקום הגלילה המדויק להמשך רציף בחזרה לאתר
   let scrollSaveTimer = null;
