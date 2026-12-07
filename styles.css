@@ -191,6 +191,9 @@ body.light-mode .top-header.is-scrolled {
 }
 .sync-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warm); flex-shrink: 0; }
 .sync-dot.cloud { background: var(--success); box-shadow: 0 0 8px var(--success); }
+.sync-dot.saving { background: var(--warm); box-shadow: 0 0 10px var(--warm); animation: syncPulse 0.9s infinite ease-in-out; }
+.sync-dot.error { background: var(--danger); box-shadow: 0 0 10px var(--danger); }
+@keyframes syncPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(1.25); } }
 
 /* Buttons */
 .btn {
@@ -1181,6 +1184,51 @@ body.light-mode .studio-tab-btn.active {
   text-align: left;
   resize: vertical;
 }
+.floating-edit-dock {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 945;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(13, 27, 32, 0.95);
+  border: 1.5px solid var(--accent);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  max-width: min(94vw, 680px);
+  animation: fadeUp 0.2s ease;
+}
+body.light-mode .floating-edit-dock {
+  background: rgba(255, 255, 255, 0.96);
+}
+.floating-edit-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+.edit-dock-sync {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.edit-dock-sync.is-saving { color: var(--warm); }
+.edit-dock-sync.is-error { color: var(--danger); }
+body:has(.modal-backdrop.open) .floating-edit-dock {
+  opacity: 0;
+  pointer-events: none;
+}
+
 @media (max-width: 720px) {
   .studio-check-grid,
   .studio-color-grid {
@@ -1189,5 +1237,13 @@ body.light-mode .studio-tab-btn.active {
   .banner-edit-btn.is-text-btn {
     left: 10px;
     top: 44px;
+  }
+  .floating-edit-dock {
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+    width: calc(100vw - 20px);
+    border-radius: 16px;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 8px 10px;
   }
 }
