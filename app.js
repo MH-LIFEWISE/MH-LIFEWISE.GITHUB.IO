@@ -169,7 +169,8 @@ function mergeCmsConfig(parsedCms = {}) {
     sectionTitles: { ...baseCms.sectionTitles, ...(src.sectionTitles || {}) },
     legal: { ...baseCms.legal, ...(src.legal || {}) },
     theme: { ...baseCms.theme, ...(src.theme || {}) },
-    textOverrides: { ...(baseCms.textOverrides || {}), ...(src.textOverrides || {}) }
+    textOverrides: { ...(baseCms.textOverrides || {}), ...(src.textOverrides || {}) },
+    hiddenBlocks: Array.isArray(src.hiddenBlocks) ? src.hiddenBlocks : []
   };
 }
 
@@ -1105,6 +1106,26 @@ function applyCmsToDom() {
     const key = el.dataset.cmsText;
     const custom = overrides[key];
     el.textContent = (custom !== undefined && custom !== "") ? custom : (el.dataset.cmsDefaultText || el.textContent);
+  });
+
+  // 11. הסתרה/הצגה של פאנלים מותאמים (באנרים וכרטיסים קבועים)
+  const blockMap = [
+    ["banner-today", document.querySelector("#view-today .calm-banner")],
+    ["banner-guides", document.querySelector("#view-guides .calm-banner")],
+    ["banner-fitness", document.querySelector("#view-fitness .calm-banner")],
+    ["banner-nutrition", document.querySelector("#view-nutrition .calm-banner")],
+    ["banner-home", document.querySelector("#view-home .calm-banner")],
+    ["banner-journal", document.querySelector("#view-journal .calm-banner")],
+    ["card-calc", document.querySelector("#view-nutrition > .grid-2 > .card:nth-child(1)")],
+    ["card-principles", document.querySelector("#view-nutrition > .grid-2 > .card:nth-child(2)")],
+    ["card-journal-form", $("journalForm")?.closest(".card")],
+    ["card-pain-form", $("painForm")?.closest(".card")]
+  ];
+  const hiddenSet = new Set(cms.hiddenBlocks || []);
+  blockMap.forEach(([key, el]) => {
+    if (!el) return;
+    el.dataset.cmsBlock = key;
+    el.hidden = hiddenSet.has(key);
   });
 }
 
@@ -3740,6 +3761,18 @@ function renderSiteStudioTab(tab) {
       </div>
 
       <div class="studio-card">
+        <h4>👁️ פאנלים ובאנרים שהוסתרו בלחיצה ארוכה</h4>
+        ${(cms.hiddenBlocks || []).length ? `
+          ${(cms.hiddenBlocks || []).map((bk) => `
+            <div class="studio-item-row">
+              <span>${escapeHtml(getCmsBlockLabel(bk))}</span>
+              <button type="button" class="btn btn-xs btn-primary" data-st-unhide-block="${escapeHtml(bk)}">👁️ הצג מחדש</button>
+            </div>
+          `).join("")}
+        ` : `<p style="margin:0;font-size:0.82rem;color:var(--text-muted);">כל הבאנרים והפאנלים מוצגים כרגע.</p>`}
+      </div>
+
+      <div class="studio-card">
         <h4>🎯 טקסטים חופשיים שנערכו בלחיצה</h4>
         <p style="margin:0 0 8px;font-size:0.82rem;color:var(--text-muted);">
           נשמרו כרגע <strong>${Object.keys(cms.textOverrides || {}).length}</strong> שינויי טקסט מותאמים.
@@ -3747,6 +3780,17 @@ function renderSiteStudioTab(tab) {
         <button type="button" id="stClearTextOverridesBtn" class="btn btn-xs btn-danger">↩️ אפס את כל שינויי הטקסט החופשי</button>
       </div>
     `;
+
+    body.querySelectorAll("[data-st-unhide-block]").forEach((btn) => {
+      btn.onclick = async () => {
+        const key = btn.dataset.stUnhideBlock;
+        cms.hiddenBlocks = (cms.hiddenBlocks || []).filter((x) => x !== key);
+        saveData("👁️ הפאנל הוחזר להצגה", { immediate: false });
+        applyCmsToDom();
+        await flushCloudSaveNow(false);
+        renderSiteStudioTab("legal");
+      };
+    });
 
     $("stClearTextOverridesBtn").onclick = async () => {
       cms.textOverrides = {};
@@ -4503,6 +4547,697 @@ function switchTab(tab, { preserveScroll = false, fromBack = false, skipHistory 
   setTimeout(updateScrollDockFn, 120);
 }
 
+// =========================================================================
+// Universal Long-Press & Right-Click Object Inspector (עריכת כל אובייקט באתר)
+// =========================================================================
+let activeInspectedEl = null;
+
+function getCmsBlockLabel(key = "") {
+  const names = {
+    "banner-today": "באנר ראשי — היום שלי",
+    "banner-guides": "באנר ראשי — מדריך והרגלים",
+    "banner-fitness": "באנר ראשי — כושר ותנועה",
+    "banner-nutrition": "באנר ראשי — תזונה ומתכונים",
+    "banner-home": "באנר ראשי — בית, רכב וטכנולוגיה",
+    "banner-journal": "באנר ראשי — יומן ובריאות",
+    "card-calc": "כרטיס מחשבון יעדי קלוריות ומאקרו",
+    "card-principles": "כרטיס עקרונות אכילה רגועה",
+    "card-journal-form": "פאנל רשומה יומית ביומן",
+    "card-pain-form": "פאנל יומן הקשבה לגוף וכאבים"
+  };
+  return names[key] || key;
+}
+
+function hideCmsBlock(blockKey) {
+  const cms = ensureCms();
+  cms.hiddenBlocks = cms.hiddenBlocks || [];
+  if (!cms.hiddenBlocks.includes(blockKey)) cms.hiddenBlocks.push(blockKey);
+  saveData("👁️ הפאנל הוסתר (ניתן להחזיר בכל עת מסטודיו העריכה ← פוטר וזכויות)");
+  applyCmsToDom();
+}
+
+function closeCmsContextMenu() {
+  if ($("cmsContextBackdrop")) $("cmsContextBackdrop").hidden = true;
+  if (activeInspectedEl) {
+    activeInspectedEl.classList.remove("cms-inspected-target");
+    activeInspectedEl = null;
+  }
+}
+
+function openDirectTextOverrideEditor(el, title = "✏️ עריכת טקסט") {
+  const key = el.dataset.cmsText;
+  if (!key) return;
+  const curVal = ensureCms().textOverrides?.[key] ?? el.textContent.trim();
+  openEditorModal({
+    title,
+    fields: [{ name: "text", label: "טקסט חדש (השאר ריק לאיפוס לברירת המחדל)", type: "textarea", rows: 2, value: curVal }],
+    onSave: (v) => {
+      const cms = ensureCms();
+      const clean = v.text.trim();
+      if (clean) cms.textOverrides[key] = clean;
+      else delete cms.textOverrides[key];
+      saveData("✅ הטקסט עודכן");
+      applyCmsToDom();
+    }
+  });
+}
+
+function resolveEditableTarget(rawEl) {
+  if (!rawEl || rawEl.closest(".modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #adminScopeBar, #toastContainer, #scroll-dock, #restTimerDock")) {
+    return null;
+  }
+
+  const clickInside = (root, sel) => () => root?.querySelector(sel)?.click();
+  const cms = ensureCms();
+
+  // 1. לוגו וכותרת ראשית
+  const brand = rawEl.closest(".brand-wrap");
+  if (brand) {
+    return {
+      el: brand,
+      title: "🏷️ לוגו ושם האתר",
+      sub: state.data.meta.brandName || "MH-LIFEWISE",
+      actions: [
+        { icon: "📷", label: "החלף תמונת לוגו", primary: true, run: () => $("brandIconUploadInput")?.click() },
+        { icon: "✏️", label: "ערוך שם, תת-כותרת ומוטו", run: () => openSiteStudio("identity") },
+        { icon: "🎨", label: "ערוך צבעים ועיצוב האתר", run: () => openSiteStudio("theme") }
+      ]
+    };
+  }
+
+  // 2. לשונית ניווט (דסקטופ או מובייל)
+  const tabBtn = rawEl.closest(".tab-btn[data-tab], .mnav-btn[data-tab]");
+  if (tabBtn) {
+    const tKey = tabBtn.dataset.tab;
+    const tCfg = cms.tabs?.[tKey] || { icon: "•", label: tKey, mobileLabel: tKey, visible: true };
+    return {
+      el: tabBtn,
+      title: `🧭 לשונית: ${tCfg.label || tKey}`,
+      sub: "עריכת שם, אייקון או הצגה/הסתרה",
+      actions: [
+        {
+          icon: "✏️",
+          label: "ערוך שם ואייקון של הלשונית",
+          primary: true,
+          run: () => openEditorModal({
+            title: `✏️ עריכת לשונית (${tCfg.label || tKey})`,
+            fields: [
+              { name: "icon", label: "אייקון", value: tCfg.icon || "" },
+              { name: "label", label: "שם הלשונית במחשב", value: tCfg.label || "", required: true },
+              { name: "mobileLabel", label: "שם קצר בטלפון", value: tCfg.mobileLabel || "", required: true }
+            ],
+            onSave: (v) => {
+              ensureCms().tabs[tKey] = {
+                ...tCfg,
+                icon: v.icon.trim() || "•",
+                label: v.label.trim(),
+                mobileLabel: v.mobileLabel.trim()
+              };
+              saveData("✅ הלשונית עודכנה");
+              applyCmsToDom();
+            }
+          })
+        },
+        {
+          icon: "👁️",
+          label: "הסתר לשונית זו מהתפריט",
+          danger: true,
+          run: () => {
+            const visibleCount = Object.values(cms.tabs || {}).filter((x) => x.visible !== false).length;
+            if (visibleCount <= 1) return showToast("חייבת להישאר לפחות לשונית אחת גלויה", true);
+            ensureCms().tabs[tKey].visible = false;
+            saveData("👁️ הלשונית הוסתרה (ניתן להחזיר מסטודיו ← לשוניות)");
+            applyCmsToDom();
+          }
+        },
+        { sep: true },
+        { icon: "🎛️", label: "ניהול כל הלשוניות בסטודיו", run: () => openSiteStudio("nav") }
+      ]
+    };
+  }
+
+  // 3. פס הודעה עליון
+  const annBar = rawEl.closest("#siteAnnouncementBar");
+  if (annBar) {
+    return {
+      el: annBar,
+      title: "📢 פס הודעה עליון",
+      sub: "הודעה לכל מבקרי האתר",
+      actions: [
+        { icon: "✏️", label: "ערוך נוסח וצבע הודעה", primary: true, run: () => openSiteStudio("identity") },
+        {
+          icon: "👁️",
+          label: "הסתר פס הודעה",
+          danger: true,
+          run: () => { ensureCms().announcement.enabled = false; saveData("פס ההודעה הוסתר"); applyCmsToDom(); }
+        }
+      ]
+    };
+  }
+
+  // 4. שורת חיפוש
+  const searchWrap = rawEl.closest(".search-bar-wrap");
+  if (searchWrap) {
+    return {
+      el: searchWrap,
+      title: "🔍 שורת החיפוש",
+      sub: "חיפוש גלובלי בכל חלקי האתר",
+      actions: [
+        {
+          icon: "✏️",
+          label: "ערוך טקסט רמז (Placeholder)",
+          primary: true,
+          run: () => openEditorModal({
+            title: "✏️ עריכת טקסט שורת החיפוש",
+            fields: [{ name: "ph", label: "טקסט רמז", value: cms.searchPlaceholder || "", required: true }],
+            onSave: (v) => { ensureCms().searchPlaceholder = v.ph.trim(); saveData("✅ עודכן"); applyCmsToDom(); }
+          })
+        },
+        {
+          icon: "👁️",
+          label: "הסתר שורת חיפוש",
+          danger: true,
+          run: () => { ensureCms().widgets.showSearch = false; saveData("שורת החיפוש הוסתרה (ניתן להחזיר בסטודיו)"); applyCmsToDom(); }
+        }
+      ]
+    };
+  }
+
+  // 5. פוטר זכויות יוצרים
+  const footer = rawEl.closest("#siteFooter");
+  if (footer) {
+    return {
+      el: footer,
+      title: "⚖️ פוטר וזכויות יוצרים",
+      sub: "טקסט תחתון ותנאי שימוש",
+      actions: [
+        { icon: "✏️", label: "ערוך טקסט פוטר וזכויות יוצרים", primary: true, run: () => openSiteStudio("legal") }
+      ]
+    };
+  }
+
+  // 6. באנר ותמונת ראש מדור
+  const banner = rawEl.closest(".calm-banner");
+  if (banner) {
+    const viewSec = banner.closest("section.view");
+    const bKey = viewSec?.id?.replace("view-", "") || "today";
+    return {
+      el: banner,
+      title: `🖼️ באנר ראשי (${cms.tabs?.[bKey]?.label || bKey})`,
+      sub: "תמונה, כותרת ותיאור",
+      actions: [
+        { icon: "📷", label: "החלף תמונת באנר", primary: true, run: () => { state.pendingBannerKey = bKey; $("bannerImageUploadInput")?.click(); } },
+        { icon: "✏️", label: "ערוך כותרת ותיאור הבאנר", run: () => openBannerTextEditor(bKey) },
+        {
+          icon: "↩️",
+          label: "החזר תמונת ברירת מחדל",
+          run: () => {
+            state.data.meta.banners[bKey] = DEFAULT_LIFE_DATA.meta.banners[bKey] || "./calm-hero.svg";
+            saveData("↩️ תמונת הבאנר אופסה לברירת מחדל");
+            renderMetaAndBanners();
+          }
+        },
+        { sep: true },
+        { icon: "👁️", label: "הסתר באנר זה", danger: true, run: () => hideCmsBlock(`banner-${bKey}`) }
+      ]
+    };
+  }
+
+  // 7. כותרת מדור (.section-bar)
+  const secBar = rawEl.closest(".section-bar");
+  if (secBar) {
+    const inlineEditBtn = secBar.querySelector(".cms-inline-edit-btn");
+    const addBtn = secBar.querySelector("button[id^='add']");
+    const actions = [];
+    if (inlineEditBtn) actions.push({ icon: "✏️", label: "ערוך כותרת מדור", primary: true, run: () => inlineEditBtn.click() });
+    if (addBtn) actions.push({ icon: "➕", label: addBtn.textContent.trim(), run: () => addBtn.click() });
+    actions.push({ icon: "🎛️", label: "ערוך את כל כותרות המדורים", run: () => openSiteStudio("banners") });
+    return {
+      el: secBar,
+      title: "📝 כותרת מדור",
+      sub: secBar.querySelector("h3, h4")?.textContent?.replace("✏️", "").trim() || "",
+      actions
+    };
+  }
+
+  // 8. פריטים ספציפיים בתוך רשימות וכרטיסים
+  const dailyRow = rawEl.closest("#dailyPhasesGrid .check-row");
+  if (dailyRow) {
+    const phaseCard = dailyRow.closest(".card");
+    return {
+      el: dailyRow,
+      title: "✅ הרגל יומי",
+      sub: dailyRow.querySelector(".check-text")?.textContent?.trim().slice(0, 46) || "",
+      actions: [
+        { icon: "✏️", label: "ערוך הרגל ותגית", primary: true, run: clickInside(dailyRow, "[data-edit-daily]") },
+        { icon: "↑", label: "הזז למעלה", run: clickInside(dailyRow, "[data-move-daily$=':-1']") },
+        { icon: "↓", label: "הזז למטה", run: clickInside(dailyRow, "[data-move-daily$=':1']") },
+        { sep: true },
+        { icon: "➕", label: "הוסף הרגל חדש לשלב זה", run: clickInside(phaseCard, "[data-add-daily-item]") },
+        { icon: "🗑️", label: "מחק הרגל לסל המחזור", danger: true, run: clickInside(dailyRow, "[data-del-daily]") }
+      ]
+    };
+  }
+
+  const exRow = rawEl.closest(".exercise-row");
+  if (exRow) {
+    return {
+      el: exRow,
+      title: "🏋️ תרגיל באימון",
+      sub: exRow.querySelector(".exercise-name")?.textContent?.trim().slice(0, 46) || "",
+      actions: [
+        { icon: "✏️", label: "ערוך תרגיל, סטים וסרטון", primary: true, run: clickInside(exRow, "[data-ex-edit]") },
+        { icon: "↑", label: "הזז למעלה", run: clickInside(exRow, "[data-ex-move$=':-1']") },
+        { icon: "↓", label: "הזז למטה", run: clickInside(exRow, "[data-ex-move$=':1']") },
+        { sep: true },
+        { icon: "➕", label: "הוסף תרגיל חדש לתוכנית", run: () => $("wkAddExBtn")?.click() },
+        { icon: "🗑️", label: "מחק תרגיל לסל המחזור", danger: true, run: clickInside(exRow, "[data-ex-del]") }
+      ]
+    };
+  }
+
+  const princLi = rawEl.closest("#nutritionPrinciplesList li");
+  if (princLi) {
+    return {
+      el: princLi,
+      title: "🌱 עיקרון תזונה",
+      sub: princLi.querySelector("span")?.textContent?.trim().slice(0, 46) || "",
+      actions: [
+        { icon: "✏️", label: "ערוך עיקרון", primary: true, run: clickInside(princLi, "[data-edit-princ]") },
+        { icon: "➕", label: "הוסף עיקרון חדש", run: () => $("addPrincipleBtn")?.click() },
+        { icon: "🗑️", label: "מחק עיקרון", danger: true, run: clickInside(princLi, "[data-del-princ]") }
+      ]
+    };
+  }
+
+  const foodLogRow = rawEl.closest(".food-log-row");
+  if (foodLogRow) {
+    return {
+      el: foodLogRow,
+      title: "🔥 רשומת אוכל וקלוריות",
+      sub: foodLogRow.querySelector("strong")?.textContent?.trim() || "",
+      actions: [
+        { icon: "✏️", label: "ערוך קלוריות ומאקרו", primary: true, run: clickInside(foodLogRow, "[data-edit-cal]") },
+        { icon: "➕", label: "הוסף מאכל ידנית", run: () => $("manualFoodAddBtn")?.click() },
+        { icon: "🗑️", label: "מחק רשומה לסל המחזור", danger: true, run: clickInside(foodLogRow, "[data-del-cal]") }
+      ]
+    };
+  }
+
+  const mealPlanCard = rawEl.closest(".meal-plan-card");
+  if (mealPlanCard) {
+    return {
+      el: mealPlanCard,
+      title: "🤖 תפריט AI שמור",
+      sub: mealPlanCard.querySelector(".card-title")?.textContent?.trim() || "",
+      actions: [
+        { icon: "✏️", label: "ערוך כותרת וערכים", primary: true, run: clickInside(mealPlanCard, "[data-edit-plan]") },
+        { icon: "🗑️", label: "מחק תפריט לסל המחזור", danger: true, run: clickInside(mealPlanCard, "[data-del-plan]") }
+      ]
+    };
+  }
+
+  const clRow = rawEl.closest("#checklistsGrid .check-row");
+  if (clRow) {
+    const grpCard = clRow.closest(".card");
+    return {
+      el: clRow,
+      title: "✅ פריט ברשימה",
+      sub: clRow.querySelector(".check-text")?.textContent?.trim().slice(0, 46) || "",
+      actions: [
+        { icon: "✏️", label: "ערוך פריט", primary: true, run: clickInside(clRow, "[data-cl-edit-it]") },
+        { icon: "➕", label: "הוסף פריט חדש לרשימה זו", run: clickInside(grpCard, "[data-cl-add]") },
+        { icon: "🗑️", label: "מחק פריט לסל המחזור", danger: true, run: clickInside(clRow, "[data-cl-del-it]") }
+      ]
+    };
+  }
+
+  const jRow = rawEl.closest("#journalHistoryList .check-row");
+  if (jRow) {
+    return {
+      el: jRow,
+      title: "📓 רשומת יומן",
+      sub: jRow.querySelector(".tag-pill")?.textContent?.trim() || "",
+      actions: [
+        { icon: "✏️", label: "ערוך רשומה", primary: true, run: clickInside(jRow, "[data-edit-journal]") },
+        { icon: "🗑️", label: "מחק לסל המחזור", danger: true, run: clickInside(jRow, "[data-del-journal]") }
+      ]
+    };
+  }
+
+  const pRow = rawEl.closest("#painHistoryList .check-row");
+  if (pRow) {
+    return {
+      el: pRow,
+      title: "🩹 תיעוד כאב",
+      sub: pRow.querySelector(".tag-pill")?.textContent?.trim() || "",
+      actions: [
+        { icon: "✏️", label: "ערוך תיעוד", primary: true, run: clickInside(pRow, "[data-edit-pain]") },
+        { icon: "🗑️", label: "מחק לסל המחזור", danger: true, run: clickInside(pRow, "[data-del-pain]") }
+      ]
+    };
+  }
+
+  // 9. ווידג׳טים של היום שלי (מים / נשימה / טיימר)
+  const toolCard = rawEl.closest("#view-today .tool-card");
+  if (toolCard) {
+    const cards = Array.from(document.querySelectorAll("#view-today .tools-grid > .tool-card"));
+    const idx = cards.indexOf(toolCard);
+    const titleEl = toolCard.querySelector("[data-cms-text]");
+    if (idx === 0) {
+      return {
+        el: toolCard,
+        title: "💧 ווידג׳ט שתיית מים",
+        sub: "יעד יומי, נפח כוס וכותרת",
+        actions: [
+          { icon: "⚙️", label: "שנה יעד כוסות ונפח כוס", primary: true, run: () => openSiteStudio("identity") },
+          ...(titleEl ? [{ icon: "✏️", label: "ערוך כותרת הפאנל", run: () => openDirectTextOverrideEditor(titleEl, "✏️ כותרת ווידג׳ט מים") }] : []),
+          { icon: "👁️", label: "הסתר פאנל מים", danger: true, run: () => { ensureCms().widgets.showWater = false; saveData("פאנל המים הוסתר (ניתן להחזיר בסטודיו)"); applyCmsToDom(); } }
+        ]
+      };
+    }
+    if (idx === 1) {
+      return {
+        el: toolCard,
+        title: "🌬️ מנחה נשימה רגוע",
+        sub: "מצבי נשימה וכותרת",
+        actions: [
+          { icon: "⚙️", label: "ערוך / הוסף מצבי נשימה", primary: true, run: () => openSiteStudio("nav") },
+          ...(titleEl ? [{ icon: "✏️", label: "ערוך כותרת הפאנל", run: () => openDirectTextOverrideEditor(titleEl, "✏️ כותרת מנחה נשימה") }] : []),
+          { icon: "👁️", label: "הסתר מנחה נשימה", danger: true, run: () => { ensureCms().widgets.showBreath = false; saveData("מנחה הנשימה הוסתר (ניתן להחזיר בסטודיו)"); applyCmsToDom(); } }
+        ]
+      };
+    }
+    if (idx === 2) {
+      return {
+        el: toolCard,
+        title: "⏱️ טיימר מיקוד ומנוחה",
+        sub: "כפתורי קיצור וכותרת",
+        actions: [
+          { icon: "⚙️", label: "ערוך / הוסף כפתורי זמן", primary: true, run: () => openSiteStudio("nav") },
+          ...(titleEl ? [{ icon: "✏️", label: "ערוך כותרת הפאנל", run: () => openDirectTextOverrideEditor(titleEl, "✏️ כותרת טיימר") }] : []),
+          { icon: "👁️", label: "הסתר טיימר", danger: true, run: () => { ensureCms().widgets.showTimer = false; saveData("הטיימר הוסתר (ניתן להחזיר בסטודיו)"); applyCmsToDom(); } }
+        ]
+      };
+    }
+  }
+
+  // 10. כרטיסים שלמים לפי אזור
+  const card = rawEl.closest(".card");
+  if (card) {
+    const cardTitle = card.querySelector(".card-title")?.textContent?.trim() || "פאנל";
+    if (card.closest("#dailyPhasesGrid")) {
+      return {
+        el: card,
+        title: `🌿 שלב יומי: ${cardTitle}`,
+        sub: "עריכה, הוספת הרגל או מחיקה",
+        actions: [
+          { icon: "➕", label: "הוסף הרגל חדש לשלב זה", primary: true, run: clickInside(card, "[data-add-daily-item]") },
+          { icon: "✏️", label: "ערוך כותרת ותיאור שלב", run: clickInside(card, "[data-edit-phase]") },
+          { icon: "↑", label: "הזז שלב למעלה", run: clickInside(card, "[data-move-phase$=':-1']") },
+          { icon: "↓", label: "הזז שלב למטה", run: clickInside(card, "[data-move-phase$=':1']") },
+          { sep: true },
+          { icon: "➕", label: "הוסף שלב יומי חדש", run: () => $("addDailyPhaseBtn")?.click() },
+          { icon: "🗑️", label: "מחק שלב לסל המחזור", danger: true, run: clickInside(card, "[data-del-phase]") }
+        ]
+      };
+    }
+    if (card.closest("#guidesGrid")) {
+      return {
+        el: card,
+        title: `📚 מדריך: ${cardTitle}`,
+        sub: "עריכה, נעיצה, שכפול או מחיקה",
+        actions: [
+          { icon: "✏️", label: "ערוך מדריך מלא", primary: true, run: clickInside(card, "[data-edit-guide]") },
+          { icon: "📌", label: "נעץ / בטל נעיצה בראש", run: clickInside(card, "[data-pin-guide]") },
+          { icon: "📑", label: "שכפל מדריך", run: clickInside(card, "[data-dup-guide]") },
+          { sep: true },
+          { icon: "➕", label: "הוסף כרטיס מדריך חדש", run: () => $("addGuideBtn")?.click() },
+          { icon: "🗑️", label: "מחק מדריך לסל המחזור", danger: true, run: clickInside(card, "[data-del-guide]") }
+        ]
+      };
+    }
+    if (card.closest("#activeWorkoutContainer")) {
+      return {
+        el: card,
+        title: `🏋️ תוכנית אימון`,
+        sub: cardTitle,
+        actions: [
+          { icon: "➕", label: "הוסף תרגיל חדש לתוכנית", primary: true, run: () => $("wkAddExBtn")?.click() },
+          { icon: "✏️", label: "ערוך שם, מטרה ודגשי תוכנית", run: () => $("wkEditMetaBtn")?.click() },
+          { icon: "➕", label: "צור תוכנית אימון חדשה", run: () => $("addWorkoutBtn")?.click() },
+          { sep: true },
+          { icon: "🗑️", label: "מחק תוכנית לסל המחזור", danger: true, run: () => $("wkDeleteBtn")?.click() }
+        ]
+      };
+    }
+    if (card.closest("#recipesGrid")) {
+      return {
+        el: card,
+        title: `🍽️ מתכון: ${cardTitle}`,
+        sub: "עריכה, הוספה או מחיקה",
+        actions: [
+          { icon: "✏️", label: "ערוך מתכון", primary: true, run: clickInside(card, "[data-edit-rec]") },
+          { icon: "➕", label: "הוסף מתכון חדש", run: () => $("addRecipeBtn")?.click() },
+          { icon: "🗑️", label: "מחק מתכון לסל המחזור", danger: true, run: clickInside(card, "[data-del-rec]") }
+        ]
+      };
+    }
+    if (card.closest("#foodGroupsGrid")) {
+      return {
+        el: card,
+        title: `🛒 קבוצת מזון: ${cardTitle}`,
+        sub: "עריכה, סידור או מחיקה",
+        actions: [
+          { icon: "✏️", label: "ערוך קבוצת מזון", primary: true, run: clickInside(card, "[data-edit-fg]") },
+          { icon: "↑", label: "הזז למעלה", run: clickInside(card, "[data-move-fg$=':-1']") },
+          { icon: "↓", label: "הזז למטה", run: clickInside(card, "[data-move-fg$=':1']") },
+          { icon: "➕", label: "הוסף קבוצת מזון חדשה", run: () => $("addFoodGroupBtn")?.click() },
+          { icon: "🗑️", label: "מחק קבוצה לסל המחזור", danger: true, run: clickInside(card, "[data-del-fg]") }
+        ]
+      };
+    }
+    if (card.closest("#supplementsGrid")) {
+      return {
+        el: card,
+        title: `💊 תוסף: ${cardTitle}`,
+        sub: "עריכה, הוספה או מחיקה",
+        actions: [
+          { icon: "✏️", label: "ערוך תוסף", primary: true, run: clickInside(card, "[data-edit-sup]") },
+          { icon: "➕", label: "הוסף תוסף חדש", run: () => $("addSupplementBtn")?.click() },
+          { icon: "🗑️", label: "מחק תוסף לסל המחזור", danger: true, run: clickInside(card, "[data-del-sup]") }
+        ]
+      };
+    }
+    if (card.closest("#maintenanceGrid")) {
+      return {
+        el: card,
+        title: `🗓️ תחזוקה: ${cardTitle}`,
+        sub: "עריכה, תדירות או מחיקה",
+        actions: [
+          { icon: "✏️", label: "ערוך משימת תחזוקה", primary: true, run: clickInside(card, "[data-maint-edit]") },
+          { icon: "➕", label: "הוסף משימת תחזוקה חדשה", run: () => $("addMaintBtn")?.click() },
+          { icon: "🗑️", label: "מחק משימה לסל המחזור", danger: true, run: clickInside(card, "[data-maint-del]") }
+        ]
+      };
+    }
+    if (card.closest("#checklistsGrid")) {
+      return {
+        el: card,
+        title: `✅ רשימה: ${cardTitle}`,
+        sub: "עריכה, הוספת פריט או מחיקה",
+        actions: [
+          { icon: "➕", label: "הוסף פריט חדש לרשימה", primary: true, run: clickInside(card, "[data-cl-add]") },
+          { icon: "✏️", label: "ערוך כותרת ואייקון רשימה", run: clickInside(card, "[data-cl-edit-grp]") },
+          { icon: "➕", label: "צור רשימה חדשה", run: () => $("addChecklistGroupBtn")?.click() },
+          { icon: "🗑️", label: "מחק רשימה לסל המחזור", danger: true, run: clickInside(card, "[data-cl-del-grp]") }
+        ]
+      };
+    }
+    if (card.closest("#checkupsGrid")) {
+      return {
+        el: card,
+        title: `🩺 ביקורת: ${cardTitle}`,
+        sub: "עדכון תאריכים או מחיקה",
+        actions: [
+          { icon: "✏️", label: "ערוך פרטי ביקורת", primary: true, run: clickInside(card, "[data-edit-chk]") },
+          { icon: "➕", label: "הוסף רופא / בדיקה חדשה", run: () => $("addCheckupBtn")?.click() },
+          { icon: "🗑️", label: "מחק לסל המחזור", danger: true, run: clickInside(card, "[data-del-chk]") }
+        ]
+      };
+    }
+
+    // פאנלים קבועים בתזונה וביומן (קלוריות AI, מחולל תפריטים, מחשבון, טפסים)
+    const actions = [];
+    const titleTarget = card.querySelector(".card-title[data-cms-text]");
+    const subTarget = card.querySelector(".card-subtitle[data-cms-text]");
+    if (titleTarget) actions.push({ icon: "✏️", label: "ערוך כותרת הפאנל", primary: true, run: () => openDirectTextOverrideEditor(titleTarget, "✏️ עריכת כותרת פאנל") });
+    if (subTarget) actions.push({ icon: "📝", label: "ערוך תיאור הפאנל", run: () => openDirectTextOverrideEditor(subTarget, "📝 עריכת תיאור פאנל") });
+
+    if (card.querySelector("#calSummaryBadge")) {
+      actions.push({ icon: "👁️", label: "הסתר פאנל קלוריות AI", danger: true, run: () => { ensureCms().widgets.showAiCalories = false; saveData("פאנל קלוריות AI הוסתר (ניתן להחזיר בסטודיו)"); applyCmsToDom(); } });
+    } else if (card.querySelector("#aiPlanGenerateBtn")) {
+      actions.push({ icon: "👁️", label: "הסתר מחולל תפריטים AI", danger: true, run: () => { ensureCms().widgets.showAiMealPlans = false; saveData("מחולל התפריטים הוסתר (ניתן להחזיר בסטודיו)"); applyCmsToDom(); } });
+    } else if (card.dataset.cmsBlock) {
+      actions.push({ icon: "👁️", label: "הסתר פאנל זה", danger: true, run: () => hideCmsBlock(card.dataset.cmsBlock) });
+    }
+    actions.push({ icon: "🎛️", label: "פתח סטודיו עריכת הכל", run: () => openSiteStudio("identity") });
+    return { el: card, title: `📦 ${cardTitle}`, sub: "פאנל באתר", actions };
+  }
+
+  // 11. ברירת מחדל לכל טקסט חופשי או אלמנט אחר בדף
+  const textTarget = rawEl.closest("[data-cms-text]");
+  if (textTarget) {
+    return {
+      el: textTarget,
+      title: "🎯 טקסט ניתן לעריכה",
+      sub: textTarget.textContent.trim().slice(0, 44),
+      actions: [
+        { icon: "✏️", label: "ערוך טקסט זה", primary: true, run: () => openDirectTextOverrideEditor(textTarget) },
+        { icon: "🎛️", label: "פתח סטודיו עריכת הכל", run: () => openSiteStudio("identity") }
+      ]
+    };
+  }
+
+  return {
+    el: null,
+    title: "🎛️ עריכת האתר",
+    sub: "שליטה מלאה בכל חלקי האתר",
+    actions: [
+      { icon: "🎛️", label: "פתח סטודיו עריכת הכל", primary: true, run: () => openSiteStudio("identity") },
+      { icon: "🎨", label: "ערוך צבעים ועיצוב", run: () => openSiteStudio("theme") },
+      { icon: "🧭", label: "ערוך לשוניות וכלים", run: () => openSiteStudio("nav") }
+    ]
+  };
+}
+
+function openCmsContextMenu(targetEl, clientX, clientY) {
+  const resolved = resolveEditableTarget(targetEl);
+  if (!resolved || !resolved.actions?.length) return;
+
+  closeCmsContextMenu();
+  const backdrop = $("cmsContextBackdrop");
+  const menu = $("cmsContextMenu");
+  const list = $("cmsCtxActions");
+  if (!backdrop || !menu || !list) return;
+
+  if (resolved.el) {
+    activeInspectedEl = resolved.el;
+    activeInspectedEl.classList.add("cms-inspected-target");
+  }
+
+  $("cmsCtxTitle").textContent = resolved.title;
+  $("cmsCtxSub").textContent = resolved.sub || "";
+  list.innerHTML = "";
+
+  resolved.actions.forEach((act) => {
+    if (act.sep) {
+      const sep = document.createElement("div");
+      sep.className = "cms-ctx-sep";
+      list.appendChild(sep);
+      return;
+    }
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `cms-ctx-btn ${act.primary ? "is-primary" : ""} ${act.danger ? "is-danger" : ""}`;
+    btn.innerHTML = `<span style="font-size:1.05rem;width:22px;text-align:center;">${escapeHtml(act.icon || "•")}</span><span>${escapeHtml(act.label)}</span>`;
+    btn.onclick = () => {
+      closeCmsContextMenu();
+      act.run?.();
+    };
+    list.appendChild(btn);
+  });
+
+  backdrop.hidden = false;
+
+  // מיקום חכם בדסקטופ ליד הסמן בלי לגלוש מחוץ למסך (במובייל הופך אוטומטית ל-Bottom Sheet דרך CSS)
+  if (window.innerWidth > 720) {
+    const mw = menu.offsetWidth || 300;
+    const mh = menu.offsetHeight || 260;
+    const left = Math.max(12, Math.min(window.innerWidth - mw - 12, clientX));
+    const top = Math.max(12, Math.min(window.innerHeight - mh - 12, clientY));
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    menu.style.right = "auto";
+    menu.style.bottom = "auto";
+  }
+}
+
+function initUniversalObjectEditor() {
+  const backdrop = $("cmsContextBackdrop");
+  const ring = $("cmsHoldRing");
+  if (!backdrop) return;
+
+  $("cmsCtxCloseBtn")?.addEventListener("click", closeCmsContextMenu);
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop) closeCmsContextMenu();
+  });
+
+  let holdTimer = null;
+  let ringTimer = null;
+  let startX = 0, startY = 0;
+  let swallowNextClickUntil = 0;
+
+  const cancelHold = () => {
+    clearTimeout(holdTimer);
+    clearTimeout(ringTimer);
+    holdTimer = null;
+    ringTimer = null;
+    if (ring) ring.hidden = true;
+  };
+
+  // 1. לחיצה ארוכה (מובייל + מחשב) עם ביטול אוטומטי בגלילה
+  document.addEventListener("pointerdown", (e) => {
+    if (!state.editMode) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.target.closest("input, textarea, select, .modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #adminScopeBar, #toastContainer")) return;
+
+    cancelHold();
+    startX = e.clientX;
+    startY = e.clientY;
+    const pressedEl = e.target;
+
+    ringTimer = setTimeout(() => {
+      if (!ring) return;
+      ring.style.left = `${startX}px`;
+      ring.style.top = `${startY}px`;
+      ring.hidden = false;
+    }, 120);
+
+    holdTimer = setTimeout(() => {
+      cancelHold();
+      swallowNextClickUntil = Date.now() + 450;
+      navigator.vibrate?.(22);
+      openCmsContextMenu(pressedEl, startX, startY);
+    }, 450);
+  }, { passive: true });
+
+  document.addEventListener("pointermove", (e) => {
+    if (!holdTimer && !ringTimer) return;
+    if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) cancelHold();
+  }, { passive: true });
+  document.addEventListener("pointerup", cancelHold, { passive: true });
+  document.addEventListener("pointercancel", cancelHold, { passive: true });
+  window.addEventListener("scroll", cancelHold, { passive: true });
+
+  // מונע לחיצה מקרית מיד לאחר שחרור האצבע מלחיצה ארוכה
+  document.addEventListener("click", (e) => {
+    if (Date.now() < swallowNextClickUntil && !e.target.closest("#cmsContextBackdrop")) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  // 2. קליק ימני במחשב במצב עריכה
+  document.addEventListener("contextmenu", (e) => {
+    if (!state.editMode) return;
+    if (e.target.closest("input, textarea, select, .modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #adminScopeBar")) return;
+    e.preventDefault();
+    cancelHold();
+    openCmsContextMenu(e.target, e.clientX, e.clientY);
+  });
+}
+
 function setEditMode(enabled) {
   if (enabled && !canEditNow()) {
     state.pendingPostLoginEdit = true;
@@ -4522,7 +5257,11 @@ function setEditMode(enabled) {
     btn.classList.toggle("btn-edit-active", state.editMode);
     btn.textContent = state.editMode ? "✅ שמור וצא" : "✏️ עריכה חיה";
   });
-  if (state.editMode) updateAuthAndScopeUi();
+  if (!state.editMode) closeCmsContextMenu();
+  if (state.editMode) {
+    updateAuthAndScopeUi();
+    showToast("✏️ מצב עריכה פעיל: לחיצה ארוכה (או קליק ימני במחשב) על כל אובייקט לפתיחת תפריט עריכה!");
+  }
 }
 
 async function finishEditModeAndSave() {
@@ -4895,6 +5634,10 @@ function bindEvents() {
   });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
+    if ($("cmsContextBackdrop") && !$("cmsContextBackdrop").hidden) {
+      closeCmsContextMenu();
+      return;
+    }
     if ($("legalNoticeModal")?.classList.contains("open") && localStorage.getItem(STORAGE_LEGAL_ACK_KEY) !== "1") return;
     if ($("siteStudioModal")?.classList.contains("open")) {
       closeSiteStudioSafely({ skipHistoryBack: true });
@@ -5046,10 +5789,11 @@ function bindEvents() {
     }
   };
 
-  // Horizontal Scrollers + Smart Scroll Up/Down Dock + Auto-Hide Header
+  // Horizontal Scrollers + Smart Scroll Up/Down Dock + Auto-Hide Header + Universal Object Editor
   initHorizontalScrollers();
   initSmartScrollDock();
   initAutoHideHeader();
+  initUniversalObjectEditor();
 
   // שמירה אוטומטית של מיקום הגלילה המדויק להמשך רציף בחזרה לאתר
   let scrollSaveTimer = null;
