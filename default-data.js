@@ -118,7 +118,13 @@ export const DEFAULT_LIFE_DATA = {
       "customCss": ""
     },
     "textOverrides": {},
-    "hiddenBlocks": []
+    "hiddenBlocks": [],
+    "customCode": {
+      "enabled": true,
+      "htmlTop": "",
+      "htmlBottom": "",
+      "js": ""
+    }
   },
   "dailyPhases": [
     {
