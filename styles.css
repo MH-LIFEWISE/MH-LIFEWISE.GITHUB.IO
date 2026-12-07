@@ -1360,15 +1360,6 @@ body.edit-mode select {
   white-space: normal;
   overflow-wrap: break-word;
 }
-```[cite: 16]
-
----
-
-### 2. קובץ `index.html` — הסרת חיתוך משם התרגיל בטיימר המנוחה הצף
-
-**מצא:**
-```html
-        <div id="restTimerExName" style="font-size:0.78rem;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px;"></div>
 .cms-ctx-actions {
   padding: 8px;
   display: flex;
