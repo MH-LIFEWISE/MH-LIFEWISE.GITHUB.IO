@@ -1420,7 +1420,7 @@ function renderToday() {
       const idx = ph ? ph.items.findIndex((x) => x.id === iid) : -1;
       if (idx === -1) return;
       const [removed] = ph.items.splice(idx, 1);
-      moveToTrash("dailyItem", removed.text.slice(0, 48), removed, pid);
+      moveToTrash("dailyItem", removed.text, removed, pid);
       saveData("🗑️ הועבר לסל המחזור");
       renderToday();
     });
@@ -3130,7 +3130,7 @@ function renderHomeCarTech() {
       const idx = g ? g.items.findIndex((x) => x.id === iid) : -1;
       if (idx === -1) return;
       const [rem] = g.items.splice(idx, 1);
-      moveToTrash("checklistItem", rem.text.slice(0, 48), rem, gid);
+      moveToTrash("checklistItem", rem.text, rem, gid);
       saveData("🗑️ הועבר לסל"); renderHomeCarTech();
     });
   });
@@ -3426,7 +3426,7 @@ function runGlobalSearch(rawQuery) {
           <div>
             <span class="tag-pill" style="margin-left:6px;">${escapeHtml(h.tabLabel)}</span>
             <strong>${escapeHtml(h.title)}</strong>
-            <div style="font-size:0.84rem;color:var(--text-muted);margin-top:2px;">${escapeHtml(h.text.slice(0, 140))}</div>
+            <div style="font-size:0.84rem;color:var(--text-muted);margin-top:2px;overflow-wrap:break-word;">${escapeHtml(h.text)}</div>
           </div>
           <span style="color:var(--accent);font-weight:800;">←</span>
         </div>
@@ -5268,7 +5268,7 @@ function resolveEditableTarget(rawEl) {
     return {
       el: btnTextTarget,
       title: "🔘 כפתור / קישור",
-      sub: btnTextTarget.textContent.trim().slice(0, 44),
+      sub: btnTextTarget.textContent.trim(),
       actions: [
         { icon: "✏️", label: "שנה את הכיתוב על הכפתור", primary: true, run: () => openDirectTextOverrideEditor(btnTextTarget, "✏️ עריכת כיתוב כפתור") },
         ...(btnTextTarget.id === "driveExercisesLink" || btnTextTarget.id === "driveMotivationLink"
@@ -5453,7 +5453,7 @@ function resolveEditableTarget(rawEl) {
     return {
       el: dailyRow,
       title: "✅ הרגל יומי",
-      sub: dailyRow.querySelector(".check-text")?.textContent?.trim().slice(0, 46) || "",
+      sub: dailyRow.querySelector(".check-text")?.textContent?.trim() || "",
       actions: [
         { icon: "✏️", label: "ערוך הרגל ותגית", primary: true, run: clickInside(dailyRow, "[data-edit-daily]") },
         { icon: "↑", label: "הזז למעלה", run: clickInside(dailyRow, "[data-move-daily$=':-1']") },
@@ -5470,7 +5470,7 @@ function resolveEditableTarget(rawEl) {
     return {
       el: exRow,
       title: "🏋️ תרגיל באימון",
-      sub: exRow.querySelector(".exercise-name")?.textContent?.trim().slice(0, 46) || "",
+      sub: exRow.querySelector(".exercise-name")?.textContent?.trim() || "",
       actions: [
         { icon: "✏️", label: "ערוך תרגיל, סטים וסרטון", primary: true, run: clickInside(exRow, "[data-ex-edit]") },
         { icon: "↑", label: "הזז למעלה", run: clickInside(exRow, "[data-ex-move$=':-1']") },
@@ -5487,7 +5487,7 @@ function resolveEditableTarget(rawEl) {
     return {
       el: princLi,
       title: "🌱 עיקרון תזונה",
-      sub: princLi.querySelector("span")?.textContent?.trim().slice(0, 46) || "",
+      sub: princLi.querySelector("span")?.textContent?.trim() || "",
       actions: [
         { icon: "✏️", label: "ערוך עיקרון", primary: true, run: clickInside(princLi, "[data-edit-princ]") },
         { icon: "↑", label: "הזז למעלה", run: clickInside(princLi, "[data-move-princ$=':-1']") },
@@ -5547,7 +5547,7 @@ function resolveEditableTarget(rawEl) {
     return {
       el: clRow,
       title: "✅ פריט ברשימה",
-      sub: clRow.querySelector(".check-text")?.textContent?.trim().slice(0, 46) || "",
+      sub: clRow.querySelector(".check-text")?.textContent?.trim() || "",
       actions: [
         { icon: "✏️", label: "ערוך פריט", primary: true, run: clickInside(clRow, "[data-cl-edit-it]") },
         { icon: "↑", label: "הזז למעלה", run: clickInside(clRow, "[data-cl-move-it$=':-1']") },
@@ -5814,7 +5814,7 @@ function resolveEditableTarget(rawEl) {
     return {
       el: textTarget,
       title: "🎯 טקסט ניתן לעריכה",
-      sub: textTarget.textContent.trim().slice(0, 44),
+      sub: textTarget.textContent.trim(),
       actions: [
         { icon: "✏️", label: "ערוך טקסט זה", primary: true, run: () => openDirectTextOverrideEditor(textTarget) },
         { icon: "🎛️", label: "פתח סטודיו עריכת הכל", run: () => openSiteStudio("identity") }
@@ -5842,12 +5842,11 @@ function openCmsContextMenu(targetEl, clientX, clientY) {
   const exactTextEl = targetEl?.closest?.("[data-cms-text]");
   if (exactTextEl && exactTextEl !== resolved.el) {
     const rawTxt = exactTextEl.textContent.trim();
-    const snippet = rawTxt.slice(0, 32) + (rawTxt.length > 32 ? "…" : "");
     const actionsCopy = resolved.actions.map((a) => ({ ...a, primary: false }));
     actionsCopy.unshift(
       {
         icon: "✏️",
-        label: `ערוך טקסט זה: "${snippet}"`,
+        label: `ערוך טקסט זה: "${rawTxt}"`,
         primary: true,
         run: () => openDirectTextOverrideEditor(exactTextEl, "✏️ עריכת טקסט ישירה")
       },
