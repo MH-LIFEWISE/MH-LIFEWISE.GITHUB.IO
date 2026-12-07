@@ -114,15 +114,36 @@ body.light-mode .admin-scope-bar {
 body.light-mode .scope-btn.active { color: #ffffff; }
 .scope-btn.warn-active { background: var(--warm); color: #1a1205; border-color: transparent; }
 
-/* Header */
+/* Header (Smart Auto-Hide on Scroll Down, Reveal on Scroll Up) */
 .top-header {
   position: sticky; top: 0; z-index: 900;
   background: rgba(11, 19, 22, 0.88);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--border);
   padding-top: env(safe-area-inset-top, 0px);
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
 }
 body.light-mode .top-header { background: rgba(245, 248, 246, 0.92); }
+.top-header.is-scrolled {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+body.light-mode .top-header.is-scrolled {
+  box-shadow: 0 8px 22px rgba(24, 52, 44, 0.08);
+}
+.top-header.is-hidden {
+  transform: translate3d(0, calc(-100% - 2px), 0);
+  box-shadow: none;
+  pointer-events: none;
+}
+.top-header.is-hidden:has(:focus-visible) {
+  transform: translate3d(0, 0, 0);
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .top-header { transition: none; }
+}
 
 .header-top-row {
   display: flex; align-items: center; justify-content: space-between;
