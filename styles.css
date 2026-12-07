@@ -1051,14 +1051,23 @@ body.edit-mode .cms-inline-edit-btn {
   display: inline-flex;
 }
 
-body.edit-mode.cms-text-edit-mode [data-cms-text] {
+body.edit-mode.cms-text-edit-mode [data-cms-text],
+body.edit-mode.cms-text-edit-mode .calm-banner .calm-banner-eyebrow,
+body.edit-mode.cms-text-edit-mode .calm-banner h2,
+body.edit-mode.cms-text-edit-mode .calm-banner p {
   outline: 1.5px dashed var(--warm);
   outline-offset: 3px;
   border-radius: 6px;
   cursor: pointer !important;
   transition: background-color 0.18s ease;
 }
-body.edit-mode.cms-text-edit-mode [data-cms-text]:hover {
+body.edit-mode.cms-text-edit-mode #breathOrb[data-cms-text] {
+  border-radius: 50%;
+}
+body.edit-mode.cms-text-edit-mode [data-cms-text]:hover,
+body.edit-mode.cms-text-edit-mode .calm-banner .calm-banner-eyebrow:hover,
+body.edit-mode.cms-text-edit-mode .calm-banner h2:hover,
+body.edit-mode.cms-text-edit-mode .calm-banner p:hover {
   background: var(--warm-soft);
 }
 
