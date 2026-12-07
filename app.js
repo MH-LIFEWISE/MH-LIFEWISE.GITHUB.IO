@@ -134,13 +134,17 @@ const state = {
   restLeftSec: 0,
   restIntervalId: null,
   // Firebase Cloud
-  fb: { app: null, auth: null, db: null, user: null, unsubGlobal: null, unsubDoc: null, mod: null },
+  fb: { app: null, auth: null, db: null, user: null, unsubGlobal: null, unsubDoc: null, mod: null, readyPromise: null, initError: "" },
   cloudSaveTimer: null,
   cloudSyncStatus: "idle", // idle | dirty | saving | saved | error
   cloudLastError: "",
   activeSavePromise: null,
   pendingPostLoginEdit: false
 };
+
+let activeStudioTab = "identity";
+let lastJsonRollbackSnapshot = null;
+let studioHasUnsaved = false;
 
 function mergeCmsConfig(parsedCms = {}) {
   const baseCms = deepClone(DEFAULT_LIFE_DATA.cms || {});
@@ -3172,10 +3176,6 @@ function renderAuditModal() {
 // =========================================================================
 // Full Site CMS Studio (עריכת ממש הכל באתר מתוך הדפדפן + שמירה אמינה)
 // =========================================================================
-let activeStudioTab = "identity";
-let lastJsonRollbackSnapshot = null;
-let studioHasUnsaved = false;
-
 function markStudioDirty(dirty = true) {
   studioHasUnsaved = dirty;
   const st = $("studioSaveStatus");
@@ -3321,11 +3321,11 @@ async function saveCurrentStudioTab({ silent = false, rerender = true } = {}) {
   return ok;
 }
 
-async function closeSiteStudioSafely() {
+async function closeSiteStudioSafely(opts = {}) {
   if (studioHasUnsaved && activeStudioTab !== "json") {
     await saveCurrentStudioTab({ silent: false });
   }
-  closeModal("siteStudioModal");
+  closeModal("siteStudioModal", opts);
 }
 
 function renderSiteStudioTab(tab) {
@@ -3425,8 +3425,13 @@ function renderSiteStudioTab(tab) {
         cleanCopy.journalEntries = [];
         cleanCopy.painLogs = [];
         cleanCopy.calorieLogs = [];
+        if (new Blob([JSON.stringify(cleanCopy)]).size > 980000) {
+          showToast("⚠️ הנתונים חורגים ממגבלת 1MB (לרוב בגלל תמונות באנר כבדות) — הקטן תמונות לפני פרסום.", true);
+          return;
+        }
         await setDoc(doc(state.fb.db, "lifeOsGlobal", "template"), cleanCopy);
         state.globalTemplate = mergeWithDefaults(cleanCopy);
+        try { localStorage.setItem("MH-LIFEWISE_global_cache_v2", JSON.stringify(state.globalTemplate)); } catch (_) {}
         showToast("🌐 פורסם בהצלחה לאתר הכללי לכולם ✓");
       } catch (err) {
         showToast(`❌ הפרסום נכשל: ${err.message}`, true);
@@ -3912,6 +3917,15 @@ async function initFirebaseCloud() {
     state.fb.app = appMod.initializeApp(cfg);
     state.fb.auth = authMod.getAuth(state.fb.app);
     state.fb.db = fsMod.getFirestore(state.fb.app);
+    state.fb.initError = "";
+
+    authMod.getRedirectResult(state.fb.auth).then((res) => {
+      if (res?.user) showToast("✅ התחברת בהצלחה עם Google!");
+    }).catch((err) => {
+      if (err?.code && err.code !== "auth/popup-closed-by-user") {
+        showToast(`❌ שגיאת התחברות: ${err.message}`, true);
+      }
+    });
 
     // 1. האזנה לתבנית הכללית הציבורית (לאורחים בלבד — מצב global מנוהל בלעדית דרך unsubDoc כדי למנוע דריסות)
     const globalRef = fsMod.doc(state.fb.db, "lifeOsGlobal", "template");
@@ -3958,6 +3972,7 @@ async function initFirebaseCloud() {
       updateAuthAndScopeUi();
     });
   } catch (err) {
+    state.fb.initError = err?.message || String(err);
     console.warn("Firebase init skipped:", err);
   }
 }
@@ -4012,8 +4027,10 @@ async function switchEditScope(nextScope) {
       updateCloudSyncUi("saved");
       renderAll();
     } else {
-      state.data = deepClone(state.globalTemplate);
-      state.data.updatedAt = new Date().toISOString();
+      if (!isLocalDirty(scopeKey)) {
+        state.data = deepClone(state.globalTemplate);
+      }
+      state.data.updatedAt = state.data.updatedAt || new Date().toISOString();
       renderAll();
       try {
         if (isGlobal) {
@@ -4242,19 +4259,39 @@ function updateAuthAndScopeUi() {
 }
 
 async function triggerGoogleLogin() {
+  if (!state.fb.auth && state.fb.readyPromise) {
+    try { await state.fb.readyPromise; } catch (_) {}
+  }
   if (!state.fb.auth || !state.fb.mod) {
-    showToast("⚠️ שירות ההתחברות אינו זמין כרגע — בדוק חיבור לאינטרנט.", true);
+    const reason = state.fb.initError ? ` (${state.fb.initError})` : "";
+    showToast(`⚠️ שירות ההתחברות אינו זמין כרגע${reason} — בדוק חיבור לאינטרנט ורענן.`, true);
     return;
   }
+  const provider = new state.fb.mod.authMod.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
   try {
-    const provider = new state.fb.mod.authMod.GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: "select_account" });
     await state.fb.mod.authMod.signInWithPopup(state.fb.auth, provider);
     showToast("✅ התחברת בהצלחה עם Google!");
   } catch (err) {
-    if (err.code !== "auth/popup-closed-by-user") {
-      showToast("❌ שגיאת התחברות: " + err.message, true);
+    if (err.code === "auth/popup-closed-by-user") return;
+    if (
+      err.code === "auth/popup-blocked" ||
+      err.code === "auth/cancelled-popup-request" ||
+      err.code === "auth/operation-not-supported-in-this-environment"
+    ) {
+      showToast("🔄 מעביר למסך התחברות Google...");
+      try {
+        await state.fb.mod.authMod.signInWithRedirect(state.fb.auth, provider);
+      } catch (reErr) {
+        showToast("❌ שגיאת התחברות: " + (reErr?.message || err.message), true);
+      }
+      return;
     }
+    if (err.code === "auth/unauthorized-domain") {
+      showToast(`⚠️ הדומיין ${location.hostname} אינו מורשה ב-Firebase Console (Authentication ← Settings ← Authorized domains).`, true);
+      return;
+    }
+    showToast("❌ שגיאת התחברות: " + err.message, true);
   }
 }
 
@@ -4363,7 +4400,8 @@ function initAppBackNavigation() {
     const openModals = Array.from(document.querySelectorAll(".modal-backdrop.open"));
     if (openModals.length > 0) {
       const topModal = openModals[openModals.length - 1];
-      closeModal(topModal.id, { fromBack: true });
+      if (topModal.id === "siteStudioModal") closeSiteStudioSafely({ fromBack: true });
+      else closeModal(topModal.id, { fromBack: true });
       keepBackGuardAliveIfRoot();
       return;
     }
@@ -4544,8 +4582,16 @@ function bindEvents() {
   $("modalGoogleLoginBtn").onclick = triggerGoogleLogin;
   $("cloudLoginBtn").onclick = triggerGoogleLogin;
 
-  $("scopePersonalBtn").onclick = () => state.fb.user && switchEditScope({ type: "personal", uid: state.fb.user.uid, label: state.fb.user.displayName || state.fb.user.email });
-  $("scopeGlobalBtn").onclick = () => state.isAdmin && switchEditScope({ type: "global", uid: null, label: "האתר הכללי" });
+  $("scopePersonalBtn").onclick = async () => {
+    if (!state.fb.user) return;
+    await switchEditScope({ type: "personal", uid: state.fb.user.uid, label: state.fb.user.displayName || state.fb.user.email });
+    if ($("siteStudioModal")?.classList.contains("open")) renderSiteStudioTab(activeStudioTab);
+  };
+  $("scopeGlobalBtn").onclick = async () => {
+    if (!state.isAdmin) return;
+    await switchEditScope({ type: "global", uid: null, label: "האתר הכללי" });
+    if ($("siteStudioModal")?.classList.contains("open")) renderSiteStudioTab(activeStudioTab);
+  };
   $("scopeOtherUsersBtn").onclick = openAdminUsersModal;
   $("refreshAdminUsersBtn").onclick = openAdminUsersModal;
 
@@ -4561,7 +4607,7 @@ function bindEvents() {
   // Full Site CMS Studio & Click-to-Edit Text Controls
   $("openSiteStudioBtn")?.addEventListener("click", () => openSiteStudio("identity"));
   $("openSiteStudioAdminBtn")?.addEventListener("click", () => openSiteStudio("identity"));
-  $("editSiteMetaBtn").onclick = () => openSiteStudio("identity");
+  $("editSiteMetaBtn")?.addEventListener("click", () => openSiteStudio("identity"));
 
   $("studioQuickGlobalBtn")?.addEventListener("click", async () => {
     if (!state.isAdmin) return;
@@ -4643,13 +4689,12 @@ function bindEvents() {
     if (!file || !state.pendingBannerKey) return;
     try {
       const key = state.pendingBannerKey;
-      const dataUrl = await compressImage(file, 1000);
+      const dataUrl = await compressImage(file, 900, 0.72);
       state.data.meta.banners[key] = dataUrl;
       saveData("🖼️ התמונה עודכנה ונשמרה");
       renderMetaAndBanners();
-      if ($("siteStudioModal")?.classList.contains("open") && activeStudioTab === "banners") {
-        renderSiteStudioTab("banners");
-      }
+      const inp = document.querySelector(`#siteStudioBody [data-st-b-img="${key}"]`);
+      if (inp) inp.value = dataUrl;
     } catch { showToast("❌ שגיאה בעיבוד התמונה", true); }
     finally { e.target.value = ""; state.pendingBannerKey = null; }
   };
@@ -4851,6 +4896,10 @@ function bindEvents() {
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if ($("legalNoticeModal")?.classList.contains("open") && localStorage.getItem(STORAGE_LEGAL_ACK_KEY) !== "1") return;
+    if ($("siteStudioModal")?.classList.contains("open")) {
+      closeSiteStudioSafely({ skipHistoryBack: true });
+      return;
+    }
     closeAllModals();
   });
 
@@ -4917,7 +4966,7 @@ function bindEvents() {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); analyzeFoodWithAi(); }
   });
   $("aiPlanFocusInput")?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); generateAiMealPlan(); }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); generateAiMealPlan(); }
   });
 
   // מעקב אוטומטי אחר ניתוק וחזרת אינטרנט לסנכרון חלק
@@ -5081,7 +5130,11 @@ function boot() {
   restoreGuardUntil = pendingRestoreScrollY > 0 ? Date.now() + 4500 : 0;
 
   autoResetDailyChecklistIfNewDay();
-  bindEvents();
+  try {
+    bindEvents();
+  } catch (err) {
+    console.error("bindEvents error:", err);
+  }
   renderAll();
   updateTimerDisplay();
 
@@ -5089,7 +5142,7 @@ function boot() {
   navTabStack = startTab === "today" ? ["today"] : ["today", startTab];
   initAppBackNavigation();
   switchTab(startTab, { preserveScroll: true, skipHistory: true });
-  initFirebaseCloud();
+  state.fb.readyPromise = initFirebaseCloud();
 
   // הצגת הודעת זכויות היוצרים בכניסה ראשונה בלבד (לא קופצת לאדמין ונשלטת מה-CMS)
   setTimeout(() => {
