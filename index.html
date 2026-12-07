@@ -112,14 +112,17 @@
 
   <main class="container">
     <div id="liveEditBanner" class="live-edit-banner" hidden>
-      <div id="liveEditBannerText"><strong>✏️ מצב עריכה חי פעיל</strong> — לחץ על כל כותרת מסומנת או על כפתור ✏️ לעריכה.</div>
+      <div id="liveEditBannerText"><strong>✏️ מצב עריכה חי פעיל</strong> — לחץ לחיצה ארוכה (או קליק ימני במחשב) על כל אובייקט לעריכה.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <span id="liveEditSyncBadge" class="tag-pill">☁️ מוכן לעריכה</span>
         <button type="button" id="openSiteStudioBtn" class="btn btn-xs btn-primary">🎛️ סטודיו עריכת הכל</button>
         <button type="button" id="toggleClickTextEditBtn" class="btn btn-xs btn-soft" title="לחיצה ישירה על כותרות וטקסטים בדף">🎯 עריכה בלחיצה</button>
+        <button type="button" id="discardEditModeBtn" class="btn btn-xs btn-danger" title="בטל את כל השינויים מהכניסה לעריכה וצא">↩️ צא ללא שמירה</button>
         <button type="button" id="exitEditModeBtn" class="btn btn-xs btn-warm">💾 שמור וצא מעריכה</button>
       </div>
     </div>
+
+    <div id="cmsCustomHtmlTop" hidden></div>
 
     <div class="search-bar-wrap">
       <input type="search" id="globalSearchInput" class="search-input" placeholder="🔍 חפש באתר: שיניים, סקוואט, קלוריות, רכב...">
@@ -557,6 +560,8 @@
       </div>
       <div id="checkupsGrid" class="grid-2"></div>
     </section>
+
+    <div id="cmsCustomHtmlBottom" hidden></div>
  </main>
 
   <!-- Minimal Legal Copyright Footer -->
@@ -838,15 +843,16 @@
         <button type="button" class="studio-tab-btn" data-studio-tab="nav">🧭 לשוניות, כלים ומצבים</button>
         <button type="button" class="studio-tab-btn" data-studio-tab="theme">🎨 עיצוב ו-CSS חי</button>
         <button type="button" class="studio-tab-btn" data-studio-tab="legal">⚖️ פוטר וזכויות</button>
+        <button type="button" class="studio-tab-btn" data-studio-tab="firebase">🔥 Firebase וקוד חי</button>
         <button type="button" class="studio-tab-btn" data-studio-tab="json">🧬 JSON מלא (הכל)</button>
       </div>
       <div class="modal-body" id="siteStudioBody"></div>
       <div class="modal-footer" style="justify-content:space-between;align-items:center;">
         <span id="studioSaveStatus" style="font-size:0.8rem;font-weight:700;color:var(--text-muted);">☁️ הכל מעודכן</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="studioFooterDiscardCloseBtn" class="btn btn-sm btn-danger">↩️ צא ללא שמירה</button>
           <button type="button" id="studioFooterSaveBtn" class="btn btn-sm btn-soft">💾 שמור עכשיו</button>
           <button type="button" id="studioFooterSaveCloseBtn" class="btn btn-sm btn-primary">✅ שמור וסגור</button>
-          <button type="button" class="btn btn-sm" data-close-modal="siteStudioModal">סגור</button>
         </div>
       </div>
     </div>
@@ -858,9 +864,10 @@
       <span id="editDockScope" class="tag-pill">👤 אישי</span>
       <span id="editDockSyncStatus" class="edit-dock-sync">☁️ נשמר בענן ✓</span>
     </div>
-    <div style="display:flex;gap:6px;flex-shrink:0;">
+    <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;">
       <button type="button" id="editDockStudioBtn" class="btn btn-xs btn-soft">🎛️ סטודיו</button>
       <button type="button" id="editDockSaveNowBtn" class="btn btn-xs">💾 שמור</button>
+      <button type="button" id="editDockDiscardExitBtn" class="btn btn-xs btn-danger" title="בטל שינויים וצא ללא שמירה">↩️ ללא שמירה</button>
       <button type="button" id="editDockSaveExitBtn" class="btn btn-xs btn-primary">✅ שמור וצא</button>
     </div>
   </div>
