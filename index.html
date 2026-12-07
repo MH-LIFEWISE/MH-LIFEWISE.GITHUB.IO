@@ -112,12 +112,12 @@
 
   <main class="container">
     <div id="liveEditBanner" class="live-edit-banner" hidden>
-      <div id="liveEditBannerText"><strong>✏️ מצב עריכה חי פעיל</strong> — כל שינוי נשמר אוטומטית בחשבון ה-Google שלך בענן.</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <div id="liveEditBannerText"><strong>✏️ מצב עריכה חי פעיל</strong> — לחץ על כל כותרת מסומנת או על כפתור ✏️ לעריכה.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <span id="liveEditSyncBadge" class="tag-pill">☁️ מוכן לעריכה</span>
         <button type="button" id="openSiteStudioBtn" class="btn btn-xs btn-primary">🎛️ סטודיו עריכת הכל</button>
-        <button type="button" id="toggleClickTextEditBtn" class="btn btn-xs btn-soft" title="הפעל כדי ללחוץ על כל כותרת או טקסט בדף ולערוך ישירות">🎯 עריכת טקסט חופשי</button>
-        <button type="button" id="editSiteMetaBtn" class="btn btn-xs">⚙️ כותרת ומוטו</button>
-        <button type="button" id="exitEditModeBtn" class="btn btn-xs">✅ סיום עריכה</button>
+        <button type="button" id="toggleClickTextEditBtn" class="btn btn-xs btn-soft" title="לחיצה ישירה על כותרות וטקסטים בדף">🎯 עריכה בלחיצה</button>
+        <button type="button" id="exitEditModeBtn" class="btn btn-xs btn-warm">💾 שמור וצא מעריכה</button>
       </div>
     </div>
 
@@ -841,10 +841,27 @@
         <button type="button" class="studio-tab-btn" data-studio-tab="json">🧬 JSON מלא (הכל)</button>
       </div>
       <div class="modal-body" id="siteStudioBody"></div>
-      <div class="modal-footer" style="justify-content:space-between;">
-        <span style="font-size:0.78rem;color:var(--text-muted);">כל שינוי מסתנכרן אוטומטית לענן ולגיבוי</span>
-        <button type="button" class="btn btn-sm" data-close-modal="siteStudioModal">סגור</button>
+      <div class="modal-footer" style="justify-content:space-between;align-items:center;">
+        <span id="studioSaveStatus" style="font-size:0.8rem;font-weight:700;color:var(--text-muted);">☁️ הכל מעודכן</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="studioFooterSaveBtn" class="btn btn-sm btn-soft">💾 שמור עכשיו</button>
+          <button type="button" id="studioFooterSaveCloseBtn" class="btn btn-sm btn-primary">✅ שמור וסגור</button>
+          <button type="button" class="btn btn-sm" data-close-modal="siteStudioModal">סגור</button>
+        </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Floating Edit Mode Action Bar (נגיש תמיד בגלילה בזמן עריכה) -->
+  <div id="floatingEditDock" class="floating-edit-dock" hidden>
+    <div class="floating-edit-info">
+      <span id="editDockScope" class="tag-pill">👤 אישי</span>
+      <span id="editDockSyncStatus" class="edit-dock-sync">☁️ נשמר בענן ✓</span>
+    </div>
+    <div style="display:flex;gap:6px;flex-shrink:0;">
+      <button type="button" id="editDockStudioBtn" class="btn btn-xs btn-soft">🎛️ סטודיו</button>
+      <button type="button" id="editDockSaveNowBtn" class="btn btn-xs">💾 שמור</button>
+      <button type="button" id="editDockSaveExitBtn" class="btn btn-xs btn-primary">✅ שמור וצא</button>
     </div>
   </div>
 
