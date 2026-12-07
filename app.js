@@ -1,5 +1,5 @@
 import { DEFAULT_LIFE_DATA } from "./default-data.js";
-import { getActiveFirebaseConfig, isAdminEmail } from "./firebase-config.js";
+import { ADMIN_EMAILS, getActiveFirebaseConfig, isAdminEmail } from "./firebase-config.js";
 
 const STORAGE_GUEST_KEY = "MH-LIFEWISE_guest_v2";
 const STORAGE_UI_KEY = "MH-LIFEWISE_ui_v2";
@@ -148,6 +148,7 @@ let studioHasUnsaved = false;
 let studioEntrySnapshot = null;
 let studioTouchedCloud = false;
 let editSessionSnapshot = null;
+let editSessionDirty = false;
 let pendingEditSnapshotRefresh = false;
 let lastRenderedCustomHtmlTop = null;
 let lastRenderedCustomHtmlBottom = null;
@@ -404,6 +405,8 @@ function saveData(toastMsg = "", { allowGuestLocal = false, immediate = true } =
     return false;
   }
   state.data.updatedAt = new Date().toISOString();
+  if (state.editMode) editSessionDirty = true;
+  if ($("siteStudioModal")?.classList.contains("open")) studioTouchedCloud = true;
   const storageKey = getCurrentStorageKey();
   try {
     localStorage.setItem(storageKey, JSON.stringify(state.data));
@@ -3689,12 +3692,13 @@ async function saveCurrentStudioTab({ silent = false, rerender = true } = {}) {
 }
 
 async function discardSiteStudioAndClose(opts = {}) {
-  if (studioHasUnsaved && !opts.skipConfirm) {
+  const hasDataDiff = Boolean(studioEntrySnapshot) && JSON.stringify(state.data) !== JSON.stringify(studioEntrySnapshot);
+  if ((studioHasUnsaved || studioTouchedCloud || hasDataDiff) && !opts.skipConfirm) {
     if (!confirm("לצאת מהסטודיו ללא שמירה ולבטל את השינויים שביצעת כאן?")) return;
   }
   if (studioEntrySnapshot) {
     state.data = mergeWithDefaults(deepClone(studioEntrySnapshot));
-    if (studioTouchedCloud) {
+    if (studioTouchedCloud || hasDataDiff) {
       saveData("", { immediate: false });
       await flushCloudSaveNow(false);
     }
@@ -3707,7 +3711,8 @@ async function discardSiteStudioAndClose(opts = {}) {
 }
 
 async function closeSiteStudioSafely(opts = {}) {
-  if (studioHasUnsaved) {
+  const hasDataDiff = Boolean(studioEntrySnapshot) && JSON.stringify(state.data) !== JSON.stringify(studioEntrySnapshot);
+  if (studioHasUnsaved || studioTouchedCloud || hasDataDiff) {
     const saveBeforeClose = confirm("יש שינויים שטרם נשמרו בסטודיו.\n\nאישור = שמור וסגור\nביטול = צא ללא שמירה (בטל שינויים)");
     if (saveBeforeClose) {
       const ok = await saveCurrentStudioTab({ silent: false });
@@ -3817,6 +3822,10 @@ function renderSiteStudioTab(tab) {
         cleanCopy.journalEntries = [];
         cleanCopy.painLogs = [];
         cleanCopy.calorieLogs = [];
+        cleanCopy.aiMealPlans = [];
+        cleanCopy.trash = [];
+        (cleanCopy.dailyPhases || []).forEach((ph) => (ph.items || []).forEach((it) => { it.done = false; }));
+        (cleanCopy.workouts || []).forEach((w) => (w.exercises || []).forEach((ex) => { ex.done = false; }));
         if (new Blob([JSON.stringify(cleanCopy)]).size > 980000) {
           showToast("⚠️ הנתונים חורגים ממגבלת 1MB (לרוב בגלל תמונות באנר כבדות) — הקטן תמונות לפני פרסום.", true);
           return;
@@ -4178,7 +4187,7 @@ function renderSiteStudioTab(tab) {
     const cc = cms.customCode || { enabled: true, htmlTop: "", htmlBottom: "", js: "" };
     const fbCfg = getActiveFirebaseConfig();
     const projectId = fbCfg?.projectId || "mh-lifewise";
-    const defaultAdminEmails = "meirhadad74@gmail.com, meirhadad75@gmail.com";
+    const defaultAdminEmails = (ADMIN_EMAILS || []).join(", ");
 
     const buildRulesSnippet = (emailsCsv) => {
       const list = String(emailsCsv || defaultAdminEmails)
@@ -4479,7 +4488,7 @@ function exportJson() {
   const blob = new Blob([JSON.stringify(state.data, null, 2)], { type: "application/json;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `MH-Life-OS-Backup-${todayIso()}.json`;
+  a.download = `MH-LIFEWISE-Backup-${todayIso()}.json`;
   a.click();
   URL.revokeObjectURL(a.href);
   showToast("📤 גיבוי JSON ירד למכשיר");
@@ -4539,7 +4548,7 @@ function exportTxt() {
   const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/plain;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `MH-Life-OS-Guide-${todayIso()}.txt`;
+  a.download = `MH-LIFEWISE-Guide-${todayIso()}.txt`;
   a.click();
   URL.revokeObjectURL(a.href);
   showToast("📄 קובץ טקסט קריא ירד למכשיר");
@@ -4670,7 +4679,7 @@ async function switchEditScope(nextScope) {
       }
 
       state.data = mergeWithDefaults(remoteData);
-      if (pendingEditSnapshotRefresh) {
+      if (state.editMode && (pendingEditSnapshotRefresh || !editSessionDirty)) {
         editSessionSnapshot = deepClone(state.data);
         pendingEditSnapshotRefresh = false;
       }
@@ -5320,6 +5329,19 @@ function resolveEditableTarget(rawEl) {
     };
   }
 
+  // 2.5 בלוק HTML חי מ-Firebase
+  const customHtmlBlock = rawEl.closest("#cmsCustomHtmlTop, #cmsCustomHtmlBottom");
+  if (customHtmlBlock) {
+    return {
+      el: customHtmlBlock,
+      title: "⚡ קוד HTML מותאם (Firebase)",
+      sub: customHtmlBlock.id === "cmsCustomHtmlTop" ? "אזור HTML עליון" : "אזור HTML תחתון",
+      actions: [
+        { icon: "🔥", label: "ערוך קוד HTML / JS בסטודיו Firebase", primary: true, run: () => openSiteStudio("firebase") }
+      ]
+    };
+  }
+
   // 3. פס הודעה עליון
   const annBar = rawEl.closest("#siteAnnouncementBar");
   if (annBar) {
@@ -5490,6 +5512,21 @@ function resolveEditableTarget(rawEl) {
     };
   }
 
+  const mealPlanItem = rawEl.closest(".meal-plan-item");
+  if (mealPlanItem) {
+    const parentPlan = mealPlanItem.closest(".meal-plan-card");
+    return {
+      el: mealPlanItem,
+      title: "🍽️ ארוחה בתפריט AI",
+      sub: mealPlanItem.querySelector("strong")?.textContent?.trim() || "",
+      actions: [
+        { icon: "✏️", label: "ערוך ארוחה וכמויות", primary: true, run: clickInside(mealPlanItem, "[data-edit-plan-meal]") },
+        { icon: "➕", label: "הוסף ארוחה חדשה לתפריט", run: clickInside(parentPlan, "[data-add-plan-meal]") },
+        { icon: "🗑️", label: "מחק ארוחה מהתפריט", danger: true, run: clickInside(mealPlanItem, "[data-del-plan-meal]") }
+      ]
+    };
+  }
+
   const mealPlanCard = rawEl.closest(".meal-plan-card");
   if (mealPlanCard) {
     return {
@@ -5497,7 +5534,8 @@ function resolveEditableTarget(rawEl) {
       title: "🤖 תפריט AI שמור",
       sub: mealPlanCard.querySelector(".card-title")?.textContent?.trim() || "",
       actions: [
-        { icon: "✏️", label: "ערוך כותרת וערכים", primary: true, run: clickInside(mealPlanCard, "[data-edit-plan]") },
+        { icon: "➕", label: "הוסף ארוחה לתפריט", primary: true, run: clickInside(mealPlanCard, "[data-add-plan-meal]") },
+        { icon: "✏️", label: "ערוך כותרת וערכים", run: clickInside(mealPlanCard, "[data-edit-plan]") },
         { icon: "🗑️", label: "מחק תפריט לסל המחזור", danger: true, run: clickInside(mealPlanCard, "[data-del-plan]") }
       ]
     };
@@ -5677,9 +5715,11 @@ function resolveEditableTarget(rawEl) {
       return {
         el: card,
         title: `💊 תוסף: ${cardTitle}`,
-        sub: "עריכה, הוספה או מחיקה",
+        sub: "עריכה, סידור, הוספה או מחיקה",
         actions: [
           { icon: "✏️", label: "ערוך תוסף", primary: true, run: clickInside(card, "[data-edit-sup]") },
+          { icon: "↑", label: "הזז למעלה", run: clickInside(card, "[data-move-sup$=':-1']") },
+          { icon: "↓", label: "הזז למטה", run: clickInside(card, "[data-move-sup$=':1']") },
           { icon: "➕", label: "הוסף תוסף חדש", run: () => $("addSupplementBtn")?.click() },
           { icon: "🗑️", label: "מחק תוסף לסל המחזור", danger: true, run: clickInside(card, "[data-del-sup]") }
         ]
@@ -5689,9 +5729,11 @@ function resolveEditableTarget(rawEl) {
       return {
         el: card,
         title: `🗓️ תחזוקה: ${cardTitle}`,
-        sub: "עריכה, תדירות או מחיקה",
+        sub: "עריכה, סידור, תדירות או מחיקה",
         actions: [
           { icon: "✏️", label: "ערוך משימת תחזוקה", primary: true, run: clickInside(card, "[data-maint-edit]") },
+          { icon: "↑", label: "הזז למעלה", run: clickInside(card, "[data-maint-move$=':-1']") },
+          { icon: "↓", label: "הזז למטה", run: clickInside(card, "[data-maint-move$=':1']") },
           { icon: "➕", label: "הוסף משימת תחזוקה חדשה", run: () => $("addMaintBtn")?.click() },
           { icon: "🗑️", label: "מחק משימה לסל המחזור", danger: true, run: clickInside(card, "[data-maint-del]") }
         ]
@@ -5701,10 +5743,12 @@ function resolveEditableTarget(rawEl) {
       return {
         el: card,
         title: `✅ רשימה: ${cardTitle}`,
-        sub: "עריכה, הוספת פריט או מחיקה",
+        sub: "עריכה, סידור, הוספת פריט או מחיקה",
         actions: [
           { icon: "➕", label: "הוסף פריט חדש לרשימה", primary: true, run: clickInside(card, "[data-cl-add]") },
           { icon: "✏️", label: "ערוך כותרת ואייקון רשימה", run: clickInside(card, "[data-cl-edit-grp]") },
+          { icon: "↑", label: "הזז רשימה למעלה", run: clickInside(card, "[data-cl-move-grp$=':-1']") },
+          { icon: "↓", label: "הזז רשימה למטה", run: clickInside(card, "[data-cl-move-grp$=':1']") },
           { icon: "➕", label: "צור רשימה חדשה", run: () => $("addChecklistGroupBtn")?.click() },
           { icon: "🗑️", label: "מחק רשימה לסל המחזור", danger: true, run: clickInside(card, "[data-cl-del-grp]") }
         ]
@@ -5714,15 +5758,16 @@ function resolveEditableTarget(rawEl) {
       return {
         el: card,
         title: `🩺 ביקורת: ${cardTitle}`,
-        sub: "עדכון תאריכים או מחיקה",
+        sub: "עדכון תאריכים, סידור או מחיקה",
         actions: [
           { icon: "✏️", label: "ערוך פרטי ביקורת", primary: true, run: clickInside(card, "[data-edit-chk]") },
+          { icon: "↑", label: "הזז למעלה", run: clickInside(card, "[data-move-chk$=':-1']") },
+          { icon: "↓", label: "הזז למטה", run: clickInside(card, "[data-move-chk$=':1']") },
           { icon: "➕", label: "הוסף רופא / בדיקה חדשה", run: () => $("addCheckupBtn")?.click() },
           { icon: "🗑️", label: "מחק לסל המחזור", danger: true, run: clickInside(card, "[data-del-chk]") }
         ]
       };
     }
-
     // פאנלים קבועים בתזונה וביומן (קלוריות AI, מחולל תפריטים, מחשבון, טפסים)
     const actions = [];
     const titleTarget = card.querySelector(".card-title[data-cms-text]");
@@ -5945,12 +5990,13 @@ function setEditMode(enabled) {
   state.editMode = Boolean(enabled);
   if (state.editMode && !wasEdit) {
     editSessionSnapshot = deepClone(state.data);
+    editSessionDirty = false;
     pendingEditSnapshotRefresh = false;
   } else if (!state.editMode) {
     editSessionSnapshot = null;
+    editSessionDirty = false;
     pendingEditSnapshotRefresh = false;
   }
-
   document.body.classList.toggle("edit-mode", state.editMode);
   // הפעלה אוטומטית של עריכה בלחיצה ישירה על כותרות וטקסטים לנוחות מקסימלית
   document.body.classList.toggle("cms-text-edit-mode", state.editMode);
@@ -6483,11 +6529,26 @@ function bindEvents() {
   $("cloudPullGlobalUpdatesBtn").onclick = () => requireAuthForEdit(() => {
     const tmpl = state.globalTemplate;
     let added = 0;
-    (tmpl.workouts || []).forEach((w) => {
-      if (!state.data.workouts.some((x) => x.id === w.id)) { state.data.workouts.unshift(deepClone(w)); added++; }
-    });
-    (tmpl.guides || []).forEach((g) => {
-      if (!state.data.guides.some((x) => x.id === g.id)) { state.data.guides.push(deepClone(g)); added++; }
+    const mergeById = (targetArr, srcArr, unshift = false) => {
+      (srcArr || []).forEach((item) => {
+        if (item?.id && !targetArr.some((x) => x.id === item.id)) {
+          if (unshift) targetArr.unshift(deepClone(item));
+          else targetArr.push(deepClone(item));
+          added++;
+        }
+      });
+    };
+    mergeById(state.data.workouts, tmpl.workouts, true);
+    mergeById(state.data.guides, tmpl.guides, false);
+    mergeById(state.data.nutrition.recipes, tmpl.nutrition?.recipes, true);
+    mergeById(state.data.nutrition.supplements, tmpl.nutrition?.supplements, false);
+    mergeById(state.data.maintenance, tmpl.maintenance, false);
+    mergeById(state.data.checklists, tmpl.checklists, false);
+    (tmpl.scientificAudit || []).forEach((a) => {
+      if (a?.topic && !(state.data.scientificAudit || []).some((x) => x.topic === a.topic)) {
+        state.data.scientificAudit.push(deepClone(a));
+        added++;
+      }
     });
     saveData(added ? `✅ נוספו ${added} תכנים חדשים מהאתר הראשי!` : "✓ המרחב שלך כבר מעודכן עם כל התכנים החדשים");
     renderAll();
@@ -6501,11 +6562,18 @@ function bindEvents() {
 
   $("saveFirebaseCfgBtn").onclick = () => {
     const raw = $("firebaseCfgTextarea").value.trim();
-    if (!raw) { localStorage.removeItem("MH-LIFEWISE_firebase_cfg_v1"); showToast("הגדרות Firebase נוקו — רענן"); return; }
+    if (!raw) {
+      localStorage.removeItem("MH-LIFEWISE_firebase_cfg_v1");
+      localStorage.removeItem("mh_life_firebase_cfg_v1");
+      showToast("הגדרות Firebase נוקו — מרענן...");
+      setTimeout(() => location.reload(), 500);
+      return;
+    }
     try {
       const parsed = JSON.parse(raw);
       if (!parsed.apiKey || !parsed.projectId) throw new Error("חסר apiKey או projectId");
       localStorage.setItem("MH-LIFEWISE_firebase_cfg_v1", JSON.stringify(parsed));
+      localStorage.removeItem("mh_life_firebase_cfg_v1");
       showToast("✅ הגדרות Firebase נשמרו — מתחבר...");
       setTimeout(() => location.reload(), 600);
     } catch (err) { showToast("❌ JSON לא תקין: " + err.message, true); }
