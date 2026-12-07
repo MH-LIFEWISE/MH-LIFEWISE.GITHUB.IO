@@ -1233,6 +1233,9 @@ body.light-mode .floating-edit-dock {
 }
 .edit-dock-sync.is-saving { color: var(--warm); }
 .edit-dock-sync.is-error { color: var(--danger); }
+body.edit-mode {
+  padding-bottom: calc(146px + env(safe-area-inset-bottom, 0px));
+}
 body:has(.modal-backdrop.open) .floating-edit-dock {
   opacity: 0;
   pointer-events: none;
