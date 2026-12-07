@@ -145,6 +145,14 @@ const state = {
 let activeStudioTab = "identity";
 let lastJsonRollbackSnapshot = null;
 let studioHasUnsaved = false;
+let studioEntrySnapshot = null;
+let studioTouchedCloud = false;
+let editSessionSnapshot = null;
+let pendingEditSnapshotRefresh = false;
+let lastRenderedCustomHtmlTop = null;
+let lastRenderedCustomHtmlBottom = null;
+let lastExecutedCustomJs = "";
+const IS_SAFE_MODE = new URLSearchParams(location.search).get("safemode") === "1";
 
 function mergeCmsConfig(parsedCms = {}) {
   const baseCms = deepClone(DEFAULT_LIFE_DATA.cms || {});
@@ -170,7 +178,15 @@ function mergeCmsConfig(parsedCms = {}) {
     legal: { ...baseCms.legal, ...(src.legal || {}) },
     theme: { ...baseCms.theme, ...(src.theme || {}) },
     textOverrides: { ...(baseCms.textOverrides || {}), ...(src.textOverrides || {}) },
-    hiddenBlocks: Array.isArray(src.hiddenBlocks) ? src.hiddenBlocks : []
+    hiddenBlocks: Array.isArray(src.hiddenBlocks) ? src.hiddenBlocks : [],
+    customCode: {
+      enabled: true,
+      htmlTop: "",
+      htmlBottom: "",
+      js: "",
+      ...(baseCms.customCode || {}),
+      ...(src.customCode || {})
+    }
   };
 }
 
@@ -819,7 +835,7 @@ function applyCmsTheme(theme) {
   }
   const rad = Math.max(8, Math.min(28, Number(theme.radius) || 18));
   const scale = Math.max(85, Math.min(120, Number(theme.fontScale) || 100));
-  const safeCustomCss = String(theme.customCss || "").replace(/<\/style/gi, "");
+  const safeCustomCss = IS_SAFE_MODE ? "" : String(theme.customCss || "").replace(/<\/style/gi, "");
   styleEl.textContent = `
     html { font-size: ${scale}%; }
     :root {
@@ -835,15 +851,83 @@ function applyCmsTheme(theme) {
   `;
 }
 
+function applyCmsCustomCode(forceRunJs = false) {
+  const cc = ensureCms().customCode || {};
+  const enabled = cc.enabled !== false && !IS_SAFE_MODE;
+
+  const topHost = $("cmsCustomHtmlTop");
+  if (topHost) {
+    const htmlTop = enabled ? String(cc.htmlTop || "").trim() : "";
+    topHost.hidden = !htmlTop;
+    if (lastRenderedCustomHtmlTop !== htmlTop) {
+      topHost.innerHTML = htmlTop;
+      lastRenderedCustomHtmlTop = htmlTop;
+    }
+  }
+
+  const bottomHost = $("cmsCustomHtmlBottom");
+  if (bottomHost) {
+    const htmlBottom = enabled ? String(cc.htmlBottom || "").trim() : "";
+    bottomHost.hidden = !htmlBottom;
+    if (lastRenderedCustomHtmlBottom !== htmlBottom) {
+      bottomHost.innerHTML = htmlBottom;
+      lastRenderedCustomHtmlBottom = htmlBottom;
+    }
+  }
+
+  // חושף API נקי לשימוש בקוד JS מותאם אישית שנשמר ב-Firebase
+  window.MH_LIFE = {
+    state,
+    saveData,
+    renderAll,
+    showToast,
+    switchTab,
+    openSiteStudio
+  };
+
+  const jsCode = enabled ? String(cc.js || "").trim() : "";
+  if (jsCode && (forceRunJs || jsCode !== lastExecutedCustomJs)) {
+    lastExecutedCustomJs = jsCode;
+    try {
+      new Function("api", jsCode)(window.MH_LIFE);
+    } catch (err) {
+      console.error("Custom Firebase JS Error:", err);
+      showToast(`⚠️ שגיאה בקוד ה-JS המותאם: ${err.message}`, true);
+    }
+  } else if (!jsCode) {
+    lastExecutedCustomJs = "";
+  }
+}
+
 function registerInlineCmsTextTargets() {
   const map = [
     ["toolWaterTitle", "#view-today .tools-grid > .tool-card:nth-child(1) .tool-title > span:first-child"],
     ["toolBreathTitle", "#view-today .tools-grid > .tool-card:nth-child(2) .tool-title > span:first-child"],
     ["toolTimerTitle", "#view-today .tools-grid > .tool-card:nth-child(3) .tool-title > span:first-child"],
+    ["resetTodayBtn", "#resetTodayBtn"],
+    ["addWaterCupBtn", "#addWaterCupBtn"],
+    ["resetWaterBtn", "#resetWaterBtn"],
+    ["addDailyPhaseBtn", "#addDailyPhaseBtn"],
+    ["addGuideBtn", "#addGuideBtn"],
+    ["driveExercisesLink", "#driveExercisesLink"],
+    ["addWorkoutBtn", "#addWorkoutBtn"],
+    ["addRecipeBtn", "#addRecipeBtn"],
+    ["addPrincipleBtn", "#addPrincipleBtn"],
+    ["addSupplementBtn", "#addSupplementBtn"],
+    ["addMaintBtn", "#addMaintBtn"],
+    ["addChecklistGroupBtn", "#addChecklistGroupBtn"],
+    ["driveMotivationLink", "#driveMotivationLink"],
+    ["addCheckupBtn", "#addCheckupBtn"],
     ["calcCardTitle", "#view-nutrition > .grid-2 > .card:nth-child(1) .card-title"],
     ["principlesCardTitle", "#view-nutrition > .grid-2 > .card:nth-child(2) .card-title"],
     ["calTrackerTitle", "#view-nutrition .featured-workout .card-title"],
     ["calTrackerSub", "#view-nutrition .featured-workout .card-subtitle"],
+    ["calLogHeading", "#view-nutrition .featured-workout .section-bar h4"],
+    ["aiFoodAnalyzeBtn", "#aiFoodAnalyzeBtn"],
+    ["aiAnalyzeDayBtn", "#aiAnalyzeDayBtn"],
+    ["aiPlanGenerateBtn", "#aiPlanGenerateBtn"],
+    ["journalSubmitBtn", '#journalForm button[type="submit"]'],
+    ["painSubmitBtn", '#painForm button[type="submit"]'],
     ["aiPlanTitle", "#aiPlanGenerateBtn"],
     ["journalCardTitle", "#journalForm"],
     ["painCardTitle", "#painForm"]
@@ -1127,6 +1211,9 @@ function applyCmsToDom() {
     el.dataset.cmsBlock = key;
     el.hidden = hiddenSet.has(key);
   });
+
+  // 12. קוד HTML ו-JS חי שנשמר ב-Firebase
+  applyCmsCustomCode(false);
 }
 
 function openBannerTextEditor(key) {
@@ -1530,6 +1617,8 @@ function renderGuides() {
           ${g.summary ? `<p class="card-subtitle">${escapeHtml(g.summary)}</p>` : ""}
         </div>
         <div class="edit-controls">
+          <button type="button" class="btn btn-xs" data-move-guide="${escapeHtml(g.id)}:-1" title="הזז למעלה">↑</button>
+          <button type="button" class="btn btn-xs" data-move-guide="${escapeHtml(g.id)}:1" title="הזז למטה">↓</button>
           <button type="button" class="btn btn-xs" data-pin-guide="${escapeHtml(g.id)}" title="נעץ">📌</button>
           <button type="button" class="btn btn-xs" data-edit-guide="${escapeHtml(g.id)}" title="ערוך">✏️</button>
           <button type="button" class="btn btn-xs" data-dup-guide="${escapeHtml(g.id)}" title="שכפל">📑</button>
@@ -1551,6 +1640,16 @@ function renderGuides() {
     </article>
   `).join("");
 
+  grid.querySelectorAll("[data-move-guide]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const [gid, dirStr] = b.dataset.moveGuide.split(":");
+      const i = state.data.guides.findIndex((x) => x.id === gid);
+      const t = i + Number(dirStr);
+      if (i === -1 || t < 0 || t >= state.data.guides.length) return;
+      [state.data.guides[i], state.data.guides[t]] = [state.data.guides[t], state.data.guides[i]];
+      saveData(); renderGuides();
+    });
+  });
   grid.querySelectorAll("[data-pin-guide]").forEach((b) => {
     b.onclick = () => requireAuthForEdit(() => {
       const g = state.data.guides.find((x) => x.id === b.dataset.pinGuide);
@@ -1663,6 +1762,9 @@ function renderFitness() {
           <button type="button" class="btn btn-xs btn-soft" id="wkAddExBtn">+ תרגיל</button>
           <button type="button" class="btn btn-xs" id="wkResetChecksBtn">🔄 אפס סימונים</button>
           <div class="edit-controls">
+            <button type="button" class="btn btn-xs" id="wkMovePrevBtn" title="הזז ימינה ברשימה">→</button>
+            <button type="button" class="btn btn-xs" id="wkMoveNextBtn" title="הזז שמאלה ברשימה">←</button>
+            <button type="button" class="btn btn-xs" id="wkDupBtn" title="שכפל תוכנית">📑</button>
             <button type="button" class="btn btn-xs" id="wkEditMetaBtn">✏️ תוכנית</button>
             <button type="button" class="btn btn-xs btn-danger" id="wkDeleteBtn">🗑️</button>
           </div>
@@ -1812,6 +1914,25 @@ function renderFitness() {
       moveToTrash("exercise", `תרגיל: ${rem.name}`, rem, wk.id);
       saveData("🗑️ התרגיל הועבר לסל"); renderFitness();
     });
+  });
+  const moveWorkout = (dir) => requireAuthForEdit(() => {
+    const i = state.data.workouts.findIndex((w) => w.id === wk.id);
+    const t = i + dir;
+    if (i === -1 || t < 0 || t >= state.data.workouts.length) return;
+    [state.data.workouts[i], state.data.workouts[t]] = [state.data.workouts[t], state.data.workouts[i]];
+    saveData(); renderFitness();
+  });
+  $("wkMovePrevBtn").onclick = () => moveWorkout(-1);
+  $("wkMoveNextBtn").onclick = () => moveWorkout(1);
+  $("wkDupBtn").onclick = () => requireAuthForEdit(() => {
+    const copy = deepClone(wk);
+    copy.id = uid("w");
+    copy.name += " (עותק)";
+    copy.featured = false;
+    (copy.exercises || []).forEach((e) => { e.id = uid("e"); e.done = false; });
+    state.data.workouts.push(copy);
+    state.activeWorkoutId = copy.id;
+    saveData("📑 תוכנית האימון שוכפלה"); renderFitness();
   });
   $("wkEditMetaBtn").onclick = () => openWorkoutEditor(wk);
   $("wkDeleteBtn").onclick = () => requireAuthForEdit(() => {
@@ -2372,6 +2493,7 @@ function renderSavedMealPlans() {
           ${pl.summary ? `<p class="card-subtitle">${escapeHtml(pl.summary)}</p>` : ""}
         </div>
         <div style="display:flex;gap:5px;">
+          <button type="button" class="btn btn-xs btn-soft" data-add-plan-meal="${escapeHtml(pl.id)}" title="הוסף ארוחה לתפריט">+ ארוחה</button>
           <button type="button" class="btn btn-xs" data-edit-plan="${escapeHtml(pl.id)}" title="ערוך תפריט">✏️</button>
           <button type="button" class="btn btn-xs btn-danger" data-del-plan="${escapeHtml(pl.id)}" title="מחק תפריט">🗑️</button>
         </div>
@@ -2389,11 +2511,71 @@ function renderSavedMealPlans() {
               <span class="tag-pill">שומן ${m.fat}ג׳</span>
             </div>
           </div>
-          <button type="button" class="btn btn-xs btn-soft" data-log-plan-meal="${escapeHtml(pl.id)}::${idx}">➕ אכלתי</button>
+          <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
+            <button type="button" class="btn btn-xs btn-soft" data-log-plan-meal="${escapeHtml(pl.id)}::${idx}">➕ אכלתי</button>
+            <div class="edit-controls">
+              <button type="button" class="btn btn-xs" data-edit-plan-meal="${escapeHtml(pl.id)}::${idx}" title="ערוך ארוחה">✏️</button>
+              <button type="button" class="btn btn-xs btn-danger" data-del-plan-meal="${escapeHtml(pl.id)}::${idx}" title="מחק ארוחה">✕</button>
+            </div>
+          </div>
         </div>
       `).join("")}
     </div>
   `).join("");
+
+  const recalcPlanTotals = (pl) => {
+    pl.totalCalories = (pl.meals || []).reduce((s, x) => s + (Number(x.calories) || 0), 0);
+    pl.totalProtein = (pl.meals || []).reduce((s, x) => s + (Number(x.protein) || 0), 0);
+    pl.totalCarbs = (pl.meals || []).reduce((s, x) => s + (Number(x.carbs) || 0), 0);
+    pl.totalFat = (pl.meals || []).reduce((s, x) => s + (Number(x.fat) || 0), 0);
+  };
+  const openPlanMealEditor = (pl, mIdx = null) => {
+    const ex = mIdx !== null ? pl.meals?.[mIdx] : null;
+    openEditorModal({
+      title: ex ? "✏️ עריכת ארוחה בתפריט" : "➕ הוספת ארוחה לתפריט",
+      fields: [
+        { name: "meal", label: "סוג ארוחה", type: "select", options: ["בוקר", "צהריים", "ערב", "ביניים"], value: ex?.meal || "צהריים" },
+        { name: "name", label: "שם המנה", value: ex?.name || "", required: true },
+        { name: "portions", label: "כמויות ופירוט", type: "textarea", rows: 2, value: ex?.portions || "" },
+        { name: "calories", label: "קלוריות", type: "number", value: ex?.calories ?? 400 },
+        { name: "protein", label: "חלבון (ג׳)", type: "number", value: ex?.protein ?? 30 },
+        { name: "carbs", label: "פחמימות (ג׳)", type: "number", value: ex?.carbs ?? 40 },
+        { name: "fat", label: "שומנים (ג׳)", type: "number", value: ex?.fat ?? 12 }
+      ],
+      onSave: (v) => {
+        const rec = {
+          meal: v.meal, name: v.name.trim(), portions: v.portions.trim(),
+          calories: Math.max(0, Number(v.calories) || 0), protein: Math.max(0, Number(v.protein) || 0),
+          carbs: Math.max(0, Number(v.carbs) || 0), fat: Math.max(0, Number(v.fat) || 0), fiber: ex?.fiber || 0
+        };
+        pl.meals = pl.meals || [];
+        if (ex) Object.assign(ex, rec);
+        else pl.meals.push(rec);
+        recalcPlanTotals(pl);
+        saveData("✅ הארוחה בתפריט עודכנה"); renderSavedMealPlans();
+      }
+    });
+  };
+  host.querySelectorAll("[data-add-plan-meal]").forEach((b) => {
+    b.onclick = () => { const pl = plans.find((p) => p.id === b.dataset.addPlanMeal); if (pl) openPlanMealEditor(pl, null); };
+  });
+  host.querySelectorAll("[data-edit-plan-meal]").forEach((b) => {
+    b.onclick = () => {
+      const [pid, idxStr] = b.dataset.editPlanMeal.split("::");
+      const pl = plans.find((p) => p.id === pid);
+      if (pl) openPlanMealEditor(pl, Number(idxStr));
+    };
+  });
+  host.querySelectorAll("[data-del-plan-meal]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const [pid, idxStr] = b.dataset.delPlanMeal.split("::");
+      const pl = plans.find((p) => p.id === pid);
+      if (!pl || !pl.meals) return;
+      pl.meals.splice(Number(idxStr), 1);
+      recalcPlanTotals(pl);
+      saveData("🗑️ הארוחה הוסרה מהתפריט"); renderSavedMealPlans();
+    });
+  });
 
   host.querySelectorAll("[data-edit-plan]").forEach((b) => {
     b.onclick = () => {
@@ -2481,12 +2663,23 @@ function renderNutrition() {
     <li style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
       <span>${escapeHtml(txt)}</span>
       <span class="edit-controls">
+        <button type="button" class="btn btn-xs" data-move-princ="${idx}:-1">↑</button>
+        <button type="button" class="btn btn-xs" data-move-princ="${idx}:1">↓</button>
         <button type="button" class="btn btn-xs" data-edit-princ="${idx}">✏️</button>
         <button type="button" class="btn btn-xs btn-danger" data-del-princ="${idx}">✕</button>
       </span>
     </li>
   `).join("");
 
+  pList.querySelectorAll("[data-move-princ]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const [iStr, dStr] = b.dataset.movePrinc.split(":");
+      const i = Number(iStr), t = i + Number(dStr);
+      if (t < 0 || t >= principles.length) return;
+      [principles[i], principles[t]] = [principles[t], principles[i]];
+      saveData(); renderNutrition();
+    });
+  });
   pList.querySelectorAll("[data-edit-princ]").forEach((b) => {
     b.onclick = () => {
       const i = Number(b.dataset.editPrinc);
@@ -2532,6 +2725,9 @@ function renderNutrition() {
           <div style="display:flex;gap:5px;flex-wrap:wrap;">
             <button type="button" class="btn btn-xs btn-soft" data-eat-rec="${escapeHtml(r.id)}" title="חשב קלוריות ב-AI והוסף ליומן היום">➕ אכלתי</button>
             <div class="edit-controls">
+              <button type="button" class="btn btn-xs" data-move-rec="${escapeHtml(r.id)}:-1">↑</button>
+              <button type="button" class="btn btn-xs" data-move-rec="${escapeHtml(r.id)}:1">↓</button>
+              <button type="button" class="btn btn-xs" data-dup-rec="${escapeHtml(r.id)}" title="שכפל">📑</button>
               <button type="button" class="btn btn-xs" data-edit-rec="${escapeHtml(r.id)}">✏️</button>
               <button type="button" class="btn btn-xs btn-danger" data-del-rec="${escapeHtml(r.id)}">🗑️</button>
             </div>
@@ -2547,6 +2743,24 @@ function renderNutrition() {
       const r = recipes.find((x) => x.id === b.dataset.eatRec);
       if (r) analyzeFoodWithAi(`${r.title}: ${r.ingredients}`, r.meal);
     };
+  });
+  rGrid.querySelectorAll("[data-move-rec]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const [rid, dStr] = b.dataset.moveRec.split(":");
+      const i = recipes.findIndex((x) => x.id === rid), t = i + Number(dStr);
+      if (i === -1 || t < 0 || t >= recipes.length) return;
+      [recipes[i], recipes[t]] = [recipes[t], recipes[i]];
+      saveData(); renderNutrition();
+    });
+  });
+  rGrid.querySelectorAll("[data-dup-rec]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const r = recipes.find((x) => x.id === b.dataset.dupRec);
+      if (!r) return;
+      const copy = deepClone(r); copy.id = uid("r"); copy.title += " (עותק)";
+      recipes.unshift(copy);
+      saveData("📑 המתכון שוכפל"); renderNutrition();
+    });
   });
   rGrid.querySelectorAll("[data-edit-rec]").forEach((b) => {
     b.onclick = () => { const r = recipes.find((x) => x.id === b.dataset.editRec); if (r) openRecipeEditor(r); };
@@ -2619,6 +2833,8 @@ function renderNutrition() {
           <p class="card-subtitle">⏰ תזמון מומלץ: ${escapeHtml(s.timing)}</p>
         </div>
         <div class="edit-controls">
+          <button type="button" class="btn btn-xs" data-move-sup="${escapeHtml(s.id)}:-1">↑</button>
+          <button type="button" class="btn btn-xs" data-move-sup="${escapeHtml(s.id)}:1">↓</button>
           <button type="button" class="btn btn-xs" data-edit-sup="${escapeHtml(s.id)}">✏️</button>
           <button type="button" class="btn btn-xs btn-danger" data-del-sup="${escapeHtml(s.id)}">🗑️</button>
         </div>
@@ -2627,6 +2843,15 @@ function renderNutrition() {
     </article>
   `).join("");
 
+  sGrid.querySelectorAll("[data-move-sup]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const [sid, dStr] = b.dataset.moveSup.split(":");
+      const i = sups.findIndex((x) => x.id === sid), t = i + Number(dStr);
+      if (i === -1 || t < 0 || t >= sups.length) return;
+      [sups[i], sups[t]] = [sups[t], sups[i]];
+      saveData(); renderNutrition();
+    });
+  });
   sGrid.querySelectorAll("[data-edit-sup]").forEach((b) => {
     b.onclick = () => { const s = sups.find((x) => x.id === b.dataset.editSup); if (s) openSupplementEditor(s); };
   });
@@ -2708,6 +2933,8 @@ function renderHomeCarTech() {
           <div style="display:flex;gap:5px;flex-wrap:wrap;">
             <button type="button" class="btn btn-xs btn-primary" data-maint-done="${escapeHtml(m.id)}">✅ בוצע היום</button>
             <div class="edit-controls">
+              <button type="button" class="btn btn-xs" data-maint-move="${escapeHtml(m.id)}:-1">↑</button>
+              <button type="button" class="btn btn-xs" data-maint-move="${escapeHtml(m.id)}:1">↓</button>
               <button type="button" class="btn btn-xs" data-maint-edit="${escapeHtml(m.id)}">✏️</button>
               <button type="button" class="btn btn-xs btn-danger" data-maint-del="${escapeHtml(m.id)}">🗑️</button>
             </div>
@@ -2722,6 +2949,15 @@ function renderHomeCarTech() {
     b.onclick = () => requireAuthForEdit(() => {
       const m = mList.find((x) => x.id === b.dataset.maintDone);
       if (m) { m.lastDone = todayIso(); saveData(`✅ תועד ביצוע: ${m.title}`); renderHomeCarTech(); }
+    });
+  });
+  mGrid.querySelectorAll("[data-maint-move]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const [mid, dStr] = b.dataset.maintMove.split(":");
+      const i = mList.findIndex((x) => x.id === mid), t = i + Number(dStr);
+      if (i === -1 || t < 0 || t >= mList.length) return;
+      [mList[i], mList[t]] = [mList[t], mList[i]];
+      saveData(); renderHomeCarTech();
     });
   });
   mGrid.querySelectorAll("[data-maint-edit]").forEach((b) => {
@@ -2749,17 +2985,21 @@ function renderHomeCarTech() {
         <div style="display:flex;gap:5px;">
           <button type="button" class="btn btn-xs btn-soft" data-cl-add="${escapeHtml(grp.id)}">+ פריט</button>
           <div class="edit-controls">
+            <button type="button" class="btn btn-xs" data-cl-move-grp="${escapeHtml(grp.id)}:-1">↑</button>
+            <button type="button" class="btn btn-xs" data-cl-move-grp="${escapeHtml(grp.id)}:1">↓</button>
             <button type="button" class="btn btn-xs" data-cl-edit-grp="${escapeHtml(grp.id)}">✏️</button>
             <button type="button" class="btn btn-xs btn-danger" data-cl-del-grp="${escapeHtml(grp.id)}">🗑️</button>
           </div>
         </div>
       </div>
       <div class="check-list">
-        ${(grp.items || []).map((it) => `
+        ${(grp.items || []).map((it, itIdx) => `
           <div class="check-row ${it.done ? "is-done" : ""}">
             <input type="checkbox" data-cl-toggle="${escapeHtml(grp.id)}::${escapeHtml(it.id)}" ${it.done ? "checked" : ""}>
             <div class="check-text">${escapeHtml(it.text)}</div>
             <div class="edit-controls">
+              <button type="button" class="btn btn-xs" data-cl-move-it="${escapeHtml(grp.id)}::${itIdx}:-1">↑</button>
+              <button type="button" class="btn btn-xs" data-cl-move-it="${escapeHtml(grp.id)}::${itIdx}:1">↓</button>
               <button type="button" class="btn btn-xs" data-cl-edit-it="${escapeHtml(grp.id)}::${escapeHtml(it.id)}">✏️</button>
               <button type="button" class="btn btn-xs btn-danger" data-cl-del-it="${escapeHtml(grp.id)}::${escapeHtml(it.id)}">✕</button>
             </div>
@@ -2787,6 +3027,26 @@ function renderHomeCarTech() {
         onSave: (v) => { g.items.push({ id: uid("ci"), text: v.text.trim(), done: false }); saveData("✅ נוסף"); renderHomeCarTech(); }
       });
     };
+  });
+  clGrid.querySelectorAll("[data-cl-move-grp]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const [gid, dStr] = b.dataset.clMoveGrp.split(":");
+      const i = cls.findIndex((x) => x.id === gid), t = i + Number(dStr);
+      if (i === -1 || t < 0 || t >= cls.length) return;
+      [cls[i], cls[t]] = [cls[t], cls[i]];
+      saveData(); renderHomeCarTech();
+    });
+  });
+  clGrid.querySelectorAll("[data-cl-move-it]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const [gid, rest] = b.dataset.clMoveIt.split("::");
+      const [iStr, dStr] = rest.split(":");
+      const g = cls.find((x) => x.id === gid);
+      const i = Number(iStr), t = i + Number(dStr);
+      if (!g || t < 0 || t >= g.items.length) return;
+      [g.items[i], g.items[t]] = [g.items[t], g.items[i]];
+      saveData(); renderHomeCarTech();
+    });
   });
   clGrid.querySelectorAll("[data-cl-edit-it]").forEach((b) => {
     b.onclick = () => {
@@ -2971,6 +3231,8 @@ function renderJournalAndHealth() {
         <div style="display:flex;gap:5px;">
           <button type="button" class="btn btn-xs btn-soft" data-edit-chk="${escapeHtml(c.id)}">✏️ עדכן</button>
           <div class="edit-controls">
+            <button type="button" class="btn btn-xs" data-move-chk="${escapeHtml(c.id)}:-1">↑</button>
+            <button type="button" class="btn btn-xs" data-move-chk="${escapeHtml(c.id)}:1">↓</button>
             <button type="button" class="btn btn-xs btn-danger" data-del-chk="${escapeHtml(c.id)}">🗑️</button>
           </div>
         </div>
@@ -2979,6 +3241,15 @@ function renderJournalAndHealth() {
     </article>
   `).join("");
 
+  cGrid.querySelectorAll("[data-move-chk]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const [cid, dStr] = b.dataset.moveChk.split(":");
+      const i = chks.findIndex((x) => x.id === cid), t = i + Number(dStr);
+      if (i === -1 || t < 0 || t >= chks.length) return;
+      [chks[i], chks[t]] = [chks[t], chks[i]];
+      saveData(); renderJournalAndHealth();
+    });
+  });
   cGrid.querySelectorAll("[data-edit-chk]").forEach((b) => {
     b.onclick = () => { const c = chks.find((x) => x.id === b.dataset.editChk); if (c) openCheckupEditor(c); };
   });
@@ -3213,6 +3484,8 @@ function markStudioDirty(dirty = true) {
 function openSiteStudio(tabName = activeStudioTab) {
   if (!requireAuthForEdit(() => {})) return;
   activeStudioTab = tabName || "identity";
+  studioEntrySnapshot = deepClone(state.data);
+  studioTouchedCloud = false;
   studioHasUnsaved = false;
   updateStudioHeaderScope();
   renderSiteStudioTab(activeStudioTab);
@@ -3236,7 +3509,7 @@ function updateStudioHeaderScope() {
   }
 }
 
-async function saveCurrentStudioTab({ silent = false, rerender = true } = {}) {
+function applyCurrentStudioTabToStateOnly() {
   const body = $("siteStudioBody");
   if (!body || !$("siteStudioModal")?.classList.contains("open")) return true;
   const cms = ensureCms();
@@ -3314,6 +3587,13 @@ async function saveCurrentStudioTab({ silent = false, rerender = true } = {}) {
       disclaimerBody: $("stDiscBody").value.trim(),
       showPopupToGuests: $("stShowPopup").checked
     };
+  } else if (activeStudioTab === "firebase" && $("stCustomCodeEnabled")) {
+    cms.customCode = {
+      enabled: $("stCustomCodeEnabled").checked,
+      htmlTop: $("stCustomHtmlTop").value,
+      htmlBottom: $("stCustomHtmlBottom").value,
+      js: $("stCustomJs").value
+    };
   } else if (activeStudioTab === "json" && $("stRawJsonArea")) {
     if (!studioHasUnsaved) return true;
     try {
@@ -3331,20 +3611,52 @@ async function saveCurrentStudioTab({ silent = false, rerender = true } = {}) {
       showToast(`❌ שגיאת JSON: ${err.message}`, true);
       return false;
     }
-  } else {
-    return true;
   }
+  return true;
+}
 
+async function saveCurrentStudioTab({ silent = false, rerender = true } = {}) {
+  const valid = applyCurrentStudioTabToStateOnly();
+  if (!valid) return false;
   saveData("", { immediate: false });
   if (rerender) renderAll();
   const ok = await flushCloudSaveNow(!silent);
-  if (ok) markStudioDirty(false);
+  if (ok) {
+    studioEntrySnapshot = deepClone(state.data);
+    studioTouchedCloud = false;
+    markStudioDirty(false);
+  }
   return ok;
 }
 
+async function discardSiteStudioAndClose(opts = {}) {
+  if (studioHasUnsaved && !opts.skipConfirm) {
+    if (!confirm("לצאת מהסטודיו ללא שמירה ולבטל את השינויים שביצעת כאן?")) return;
+  }
+  if (studioEntrySnapshot) {
+    state.data = mergeWithDefaults(deepClone(studioEntrySnapshot));
+    if (studioTouchedCloud) {
+      saveData("", { immediate: false });
+      await flushCloudSaveNow(false);
+    }
+  }
+  studioHasUnsaved = false;
+  studioTouchedCloud = false;
+  renderAll();
+  closeModal("siteStudioModal", opts);
+  showToast("↩️ הסטודיו נסגר ללא שמירה — השינויים בוטלו");
+}
+
 async function closeSiteStudioSafely(opts = {}) {
-  if (studioHasUnsaved && activeStudioTab !== "json") {
-    await saveCurrentStudioTab({ silent: false });
+  if (studioHasUnsaved) {
+    const saveBeforeClose = confirm("יש שינויים שטרם נשמרו בסטודיו.\n\nאישור = שמור וסגור\nביטול = צא ללא שמירה (בטל שינויים)");
+    if (saveBeforeClose) {
+      const ok = await saveCurrentStudioTab({ silent: false });
+      if (ok) closeModal("siteStudioModal", opts);
+    } else {
+      await discardSiteStudioAndClose({ ...opts, skipConfirm: true });
+    }
+    return;
   }
   closeModal("siteStudioModal", opts);
 }
@@ -3803,6 +4115,235 @@ function renderSiteStudioTab(tab) {
     return;
   }
 
+  if (tab === "firebase") {
+    const cc = cms.customCode || { enabled: true, htmlTop: "", htmlBottom: "", js: "" };
+    const fbCfg = getActiveFirebaseConfig();
+    const projectId = fbCfg?.projectId || "mh-lifewise";
+    const defaultAdminEmails = "meirhadad74@gmail.com, meirhadad75@gmail.com";
+
+    const buildRulesSnippet = (emailsCsv) => {
+      const list = String(emailsCsv || defaultAdminEmails)
+        .split(/[\s,;]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      const cond = list.length
+        ? list.map((e) => `        request.auth.token.email == "${e}"`).join(" ||\n")
+        : '        request.auth.token.email == "meirhadad74@gmail.com"';
+      return `rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    function isSignedIn() {\n      return request.auth != null;\n    }\n\n    function isAdmin() {\n      return isSignedIn() && (\n${cond}\n      );\n    }\n\n    match /lifeOsGlobal/{docId} {\n      allow read: if true;\n      allow write: if isAdmin();\n    }\n\n    match /lifeOsUsers/{uid} {\n      allow read, write: if isSignedIn() && (request.auth.uid == uid || isAdmin());\n    }\n  }\n}`;
+    };
+
+    body.innerHTML = `
+      <div class="studio-card" style="border-color:var(--border-strong);">
+        <h4>🔥 עורך מסמכי Firebase Firestore חי (עריכה ישירה בענן)</h4>
+        <p style="margin:0 0 10px;font-size:0.82rem;color:var(--text-muted);">
+          טען, ערוך ושמור ישירות את המסמכים השמורים ב-Firestore בלי גישה לקבצים.
+        </p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center;">
+          <select id="fbDocSelector" class="input-field" style="flex:1;min-width:210px;">
+            <option value="lifeOsGlobal::template">🌐 lifeOsGlobal / template (האתר הכללי לכולם)</option>
+            ${state.fb.user ? `<option value="lifeOsUsers::${escapeHtml(state.fb.user.uid)}">👤 lifeOsUsers / ${escapeHtml(state.fb.user.email || state.fb.user.uid)} (המרחב האישי שלי)</option>` : ""}
+          </select>
+          <button type="button" id="fbLoadDocBtn" class="btn btn-xs btn-soft">⬇️ טען מ-Firebase</button>
+          ${state.isAdmin ? `<button type="button" id="fbScanUsersBtn" class="btn btn-xs">🔄 טען כל המשתמשים</button>` : ""}
+        </div>
+        <div id="fbDocMetaInfo" style="font-size:0.78rem;color:var(--accent);margin-bottom:6px;font-weight:700;"></div>
+        <textarea id="fbDocCodeArea" class="input-field studio-json-area" style="min-height:220px;" placeholder="לחץ '⬇️ טען מ-Firebase' כדי לטעון את המסמך הנבחר..."></textarea>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+          <button type="button" id="fbSaveDocDirectBtn" class="btn btn-xs btn-primary">🔥 שמור ישירות ל-Firebase</button>
+          <button type="button" id="fbFormatDocBtn" class="btn btn-xs btn-soft">✨ סדר פורמט</button>
+          <button type="button" id="fbCopyDocBtn" class="btn btn-xs">📋 העתק</button>
+          ${state.isAdmin ? `<button type="button" id="fbDeleteDocBtn" class="btn btn-xs btn-danger">🗑️ מחק מסמך משתמש</button>` : ""}
+        </div>
+      </div>
+
+      <div class="studio-card">
+        <h4>⚡ קוד חי בענן (HTML ו-JavaScript שנשמרים ב-Firebase)</h4>
+        <p style="margin:0 0 8px;font-size:0.81rem;color:var(--text-muted);">
+          קוד זה נשמר בתוך ה-Firebase ורץ אוטומטית אצל כל מבקר. במקרה של שגיאת קוד ניתן תמיד להיכנס עם <code>?safemode=1</code> בכתובת כדי לעקוף קוד מותאם.
+        </p>
+        <label class="studio-check-label" style="margin-bottom:10px;">
+          <input type="checkbox" id="stCustomCodeEnabled" ${cc.enabled !== false ? "checked" : ""}> הפעל קוד HTML / JS מותאם אישית
+        </label>
+        <div class="form-group">
+          <label>HTML מותאם בראש הדף (מתחת לסרגל העליון)</label>
+          <textarea id="stCustomHtmlTop" rows="3" class="input-field studio-json-area" style="min-height:76px;" placeholder="<!-- למשל: <div class='card'>הודעה או ווידג׳ט מותאם</div> -->">${escapeHtml(cc.htmlTop || "")}</textarea>
+        </div>
+        <div class="form-group">
+          <label>HTML מותאם בתחתית הדף (מעל הפוטר)</label>
+          <textarea id="stCustomHtmlBottom" rows="3" class="input-field studio-json-area" style="min-height:76px;" placeholder="<!-- HTML מותאם בתחתית -->">${escapeHtml(cc.htmlBottom || "")}</textarea>
+        </div>
+        <div class="form-group" style="margin-bottom:8px;">
+          <label>JavaScript חי (מקבל <code>api</code> עם <code>state, saveData, renderAll, showToast, switchTab</code>)</label>
+          <textarea id="stCustomJs" rows="5" class="input-field studio-json-area" style="min-height:110px;" placeholder="// למשל: console.log('MH-LIFEWISE live', api.state.activeTab);">${escapeHtml(cc.js || "")}</textarea>
+        </div>
+        <button type="button" id="stTestCustomJsBtn" class="btn btn-xs btn-soft">▶️ הרץ ובדוק JS עכשיו</button>
+      </div>
+
+      <div class="studio-card">
+        <h4>⚙️ הגדרות חיבור Firebase (`firebase-config.js`) וחוקי אבטחה (`firestore.rules`)</h4>
+        <div class="form-group">
+          <label>Firebase Config JSON (נשמר בדפדפן ודורס את ברירת המחדל)</label>
+          <textarea id="stFbConfigEditor" rows="4" class="input-field studio-json-area" style="min-height:105px;">${escapeHtml(fbCfg ? JSON.stringify(fbCfg, null, 2) : "")}</textarea>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+            <button type="button" id="stSaveFbConfigBtn" class="btn btn-xs btn-soft">💾 שמור Config והתחבר מחדש</button>
+            <button type="button" id="stResetFbConfigBtn" class="btn btn-xs">↩️ אפס ל-Config ברירת מחדל</button>
+          </div>
+        </div>
+        <hr class="legal-divider">
+        <div class="form-group" style="margin-bottom:6px;">
+          <label>כתובות אדמין לחוקי <code>firestore.rules</code> (מופרדות בפסיק)</label>
+          <input id="stRulesAdminEmails" class="input-field" dir="ltr" value="${escapeHtml(defaultAdminEmails)}">
+        </div>
+        <div class="form-group" style="margin-bottom:8px;">
+          <label>קוד <code>firestore.rules</code> מוכן לפרסום (Firebase מחייב פרסום חוקי אבטחה דרך ה-Console מטעמי אבטחה)</label>
+          <textarea id="stFirestoreRulesArea" rows="6" class="input-field studio-json-area" style="min-height:140px;">${escapeHtml(buildRulesSnippet(defaultAdminEmails))}</textarea>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="stCopyRulesBtn" class="btn btn-xs btn-soft">📋 העתק firestore.rules</button>
+          <a href="https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/firestore/rules" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-primary">🔗 פתח Rules ב-Firebase Console ↗</a>
+          <a href="https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/firestore/data" target="_blank" rel="noopener noreferrer" class="btn btn-xs">📂 פתח Firestore Data ↗</a>
+        </div>
+      </div>
+    `;
+
+    const loadSelectedFbDoc = async () => {
+      if (!state.fb.db || !state.fb.mod) return showToast("⚠️ אין חיבור פעיל ל-Firebase", true);
+      const [col, docId] = ($("fbDocSelector").value || "").split("::");
+      if (!col || !docId) return;
+      $("fbDocMetaInfo").textContent = "⏳ טוען מסמך ישירות מ-Firebase...";
+      try {
+        const { doc, getDoc } = state.fb.mod.fsMod;
+        const snap = await getDoc(doc(state.fb.db, col, docId));
+        if (!snap.exists()) {
+          $("fbDocCodeArea").value = "{}";
+          $("fbDocMetaInfo").textContent = `ℹ️ המסמך ${col}/${docId} עדיין לא קיים בענן.`;
+          return;
+        }
+        const jsonText = JSON.stringify(snap.data(), null, 2);
+        const kb = (new Blob([jsonText]).size / 1024).toFixed(1);
+        $("fbDocCodeArea").value = jsonText;
+        $("fbDocMetaInfo").textContent = `✅ נטען: ${col}/${docId} • משקל: ${kb} KB מתוך 1000 KB`;
+      } catch (err) {
+        $("fbDocMetaInfo").textContent = `❌ שגיאת טעינה: ${err.message}`;
+      }
+    };
+
+    $("fbLoadDocBtn").onclick = loadSelectedFbDoc;
+    $("fbDocSelector").onchange = loadSelectedFbDoc;
+    $("fbScanUsersBtn")?.addEventListener("click", async () => {
+      if (!state.isAdmin || !state.fb.db || !state.fb.mod) return;
+      try {
+        const { collection, getDocs } = state.fb.mod.fsMod;
+        const snap = await getDocs(collection(state.fb.db, "lifeOsUsers"));
+        const sel = $("fbDocSelector");
+        sel.innerHTML = `<option value="lifeOsGlobal::template">🌐 lifeOsGlobal / template (האתר הכללי לכולם)</option>` +
+          snap.docs.map((d) => {
+            const u = d.data() || {};
+            return `<option value="lifeOsUsers::${escapeHtml(d.id)}">👤 lifeOsUsers / ${escapeHtml(u.ownerEmail || u.ownerName || d.id)}</option>`;
+          }).join("");
+        showToast(`✅ נטענו ${snap.docs.length} מסמכי משתמשים מ-Firebase`);
+      } catch (err) {
+        showToast(`❌ שגיאה: ${err.message}`, true);
+      }
+    });
+
+    $("fbFormatDocBtn").onclick = () => {
+      try {
+        const p = JSON.parse($("fbDocCodeArea").value);
+        $("fbDocCodeArea").value = JSON.stringify(p, null, 2);
+        const kb = (new Blob([$("fbDocCodeArea").value]).size / 1024).toFixed(1);
+        $("fbDocMetaInfo").textContent = `✅ JSON תקין • משקל: ${kb} KB / 1000 KB`;
+      } catch (err) {
+        $("fbDocMetaInfo").textContent = `❌ שגיאת תחביר JSON: ${err.message}`;
+      }
+    };
+    $("fbCopyDocBtn").onclick = async () => {
+      try { await navigator.clipboard.writeText($("fbDocCodeArea").value); showToast("📋 קוד המסמך הועתק"); }
+      catch { showToast("לא ניתן להעתיק אוטומטית", true); }
+    };
+    $("fbSaveDocDirectBtn").onclick = async () => {
+      if (!state.fb.db || !state.fb.mod) return showToast("⚠️ אין חיבור פעיל ל-Firebase", true);
+      const [col, docId] = ($("fbDocSelector").value || "").split("::");
+      if (!col || !docId) return;
+      try {
+        const parsed = JSON.parse($("fbDocCodeArea").value);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("המסמך חייב להיות אובייקט JSON");
+        const bytes = new Blob([JSON.stringify(parsed)]).size;
+        if (bytes > 980000) throw new Error(`חריגה ממגבלת 1MB (${(bytes / 1024).toFixed(1)} KB)`);
+        if (!confirm(`לשמור את הקוד ישירות למסמך ${col}/${docId} ב-Firebase?`)) return;
+        const { doc, setDoc } = state.fb.mod.fsMod;
+        await setDoc(doc(state.fb.db, col, docId), parsed);
+        $("fbDocMetaInfo").textContent = `🔥 נשמר ישירות ל-Firebase (${col}/${docId}) • ${(bytes / 1024).toFixed(1)} KB ✓`;
+        showToast(`🔥 המסמך ${col}/${docId} עודכן ישירות ב-Firebase ✓`);
+        if (col === "lifeOsGlobal" && docId === "template") {
+          state.globalTemplate = mergeWithDefaults(parsed);
+          if (state.editScope.type === "global") {
+            state.data = deepClone(state.globalTemplate);
+            studioEntrySnapshot = deepClone(state.data);
+            renderAll();
+          }
+        } else if (col === "lifeOsUsers" && state.editScope.uid === docId) {
+          state.data = mergeWithDefaults(parsed.data ? parsed.data : parsed);
+          studioEntrySnapshot = deepClone(state.data);
+          renderAll();
+        }
+      } catch (err) {
+        $("fbDocMetaInfo").textContent = `❌ שגיאת שמירה: ${err.message}`;
+        showToast(`❌ ${err.message}`, true);
+      }
+    };
+    $("fbDeleteDocBtn")?.addEventListener("click", async () => {
+      if (!state.isAdmin || !state.fb.db || !state.fb.mod) return;
+      const [col, docId] = ($("fbDocSelector").value || "").split("::");
+      if (col !== "lifeOsUsers") return showToast("⚠️ לא ניתן למחוק את המסמך הכללי של האתר", true);
+      if (!confirm(`למחוק לצמיתות את מסמך המשתמש ${col}/${docId} מ-Firebase?`)) return;
+      try {
+        const { doc, deleteDoc } = state.fb.mod.fsMod;
+        await deleteDoc(doc(state.fb.db, col, docId));
+        $("fbDocCodeArea").value = "";
+        $("fbDocMetaInfo").textContent = `🗑️ המסמך ${col}/${docId} נמחק מ-Firebase.`;
+        showToast("🗑️ המסמך נמחק מ-Firebase");
+      } catch (err) {
+        showToast(`❌ המחיקה נכשלה: ${err.message}`, true);
+      }
+    });
+
+    $("stTestCustomJsBtn").onclick = () => {
+      applyCurrentStudioTabToStateOnly();
+      applyCmsCustomCode(true);
+      showToast("▶️ הקוד הורץ לבדיקה (לחץ שמור כדי לשמור ב-Firebase)");
+    };
+
+    $("stSaveFbConfigBtn").onclick = () => {
+      try {
+        const parsed = JSON.parse($("stFbConfigEditor").value.trim());
+        if (!parsed.apiKey || !parsed.projectId) throw new Error("חסר apiKey או projectId");
+        localStorage.setItem("mh_life_firebase_cfg_v1", JSON.stringify(parsed));
+        showToast("✅ הגדרות Firebase נשמרו — מרענן להתחברות...");
+        setTimeout(() => location.reload(), 650);
+      } catch (err) { showToast(`❌ JSON לא תקין: ${err.message}`, true); }
+    };
+    $("stResetFbConfigBtn").onclick = () => {
+      localStorage.removeItem("mh_life_firebase_cfg_v1");
+      showToast("↩️ אופס להגדרות ברירת המחדל — מרענן...");
+      setTimeout(() => location.reload(), 650);
+    };
+    $("stRulesAdminEmails").addEventListener("input", (e) => {
+      $("stFirestoreRulesArea").value = buildRulesSnippet(e.target.value);
+    });
+    $("stCopyRulesBtn").onclick = async () => {
+      try { await navigator.clipboard.writeText($("stFirestoreRulesArea").value); showToast("📋 קוד firestore.rules הועתק!"); }
+      catch { showToast("לא ניתן להעתיק אוטומטית", true); }
+    };
+
+    ["stCustomCodeEnabled", "stCustomHtmlTop", "stCustomHtmlBottom", "stCustomJs"].forEach((id) => {
+      $(id)?.addEventListener("input", () => markStudioDirty(true));
+      $(id)?.addEventListener("change", () => markStudioDirty(true));
+    });
+    setTimeout(loadSelectedFbDoc, 60);
+    return;
+  }
+
   if (tab === "json") {
     body.innerHTML = `
       <div class="studio-card">
@@ -4032,6 +4573,7 @@ async function switchEditScope(nextScope) {
   if (state.fb.unsubDoc) { state.fb.unsubDoc(); state.fb.unsubDoc = null; }
 
   state.editScope = nextScope;
+  if (state.editMode) pendingEditSnapshotRefresh = true;
   if (state.isAdmin && (nextScope.type === "global" || nextScope.type === "personal")) {
     try { localStorage.setItem(STORAGE_ADMIN_SCOPE_KEY, nextScope.type); } catch (_) {}
   }
@@ -4040,6 +4582,7 @@ async function switchEditScope(nextScope) {
   const cachedLocal = loadScopedLocalData(scopeKey);
   if (localStorage.getItem(scopeKey)) {
     state.data = cachedLocal;
+    if (pendingEditSnapshotRefresh) editSessionSnapshot = deepClone(state.data);
     renderAll();
   }
   updateAuthAndScopeUi();
@@ -4066,6 +4609,10 @@ async function switchEditScope(nextScope) {
       }
 
       state.data = mergeWithDefaults(remoteData);
+      if (pendingEditSnapshotRefresh) {
+        editSessionSnapshot = deepClone(state.data);
+        pendingEditSnapshotRefresh = false;
+      }
       setLocalDirtyFlag(false, scopeKey);
       try { localStorage.setItem(scopeKey, JSON.stringify(state.data)); } catch (_) {}
       updateCloudSyncUi("saved");
@@ -4824,6 +5371,8 @@ function resolveEditableTarget(rawEl) {
       sub: princLi.querySelector("span")?.textContent?.trim().slice(0, 46) || "",
       actions: [
         { icon: "✏️", label: "ערוך עיקרון", primary: true, run: clickInside(princLi, "[data-edit-princ]") },
+        { icon: "↑", label: "הזז למעלה", run: clickInside(princLi, "[data-move-princ$=':-1']") },
+        { icon: "↓", label: "הזז למטה", run: clickInside(princLi, "[data-move-princ$=':1']") },
         { icon: "➕", label: "הוסף עיקרון חדש", run: () => $("addPrincipleBtn")?.click() },
         { icon: "🗑️", label: "מחק עיקרון", danger: true, run: clickInside(princLi, "[data-del-princ]") }
       ]
@@ -4866,6 +5415,8 @@ function resolveEditableTarget(rawEl) {
       sub: clRow.querySelector(".check-text")?.textContent?.trim().slice(0, 46) || "",
       actions: [
         { icon: "✏️", label: "ערוך פריט", primary: true, run: clickInside(clRow, "[data-cl-edit-it]") },
+        { icon: "↑", label: "הזז למעלה", run: clickInside(clRow, "[data-cl-move-it$=':-1']") },
+        { icon: "↓", label: "הזז למטה", run: clickInside(clRow, "[data-cl-move-it$=':1']") },
         { icon: "➕", label: "הוסף פריט חדש לרשימה זו", run: clickInside(grpCard, "[data-cl-add]") },
         { icon: "🗑️", label: "מחק פריט לסל המחזור", danger: true, run: clickInside(clRow, "[data-cl-del-it]") }
       ]
@@ -4966,9 +5517,11 @@ function resolveEditableTarget(rawEl) {
       return {
         el: card,
         title: `📚 מדריך: ${cardTitle}`,
-        sub: "עריכה, נעיצה, שכפול או מחיקה",
+        sub: "עריכה, סידור, נעיצה, שכפול או מחיקה",
         actions: [
           { icon: "✏️", label: "ערוך מדריך מלא", primary: true, run: clickInside(card, "[data-edit-guide]") },
+          { icon: "↑", label: "הזז מדריך למעלה", run: clickInside(card, "[data-move-guide$=':-1']") },
+          { icon: "↓", label: "הזז מדריך למטה", run: clickInside(card, "[data-move-guide$=':1']") },
           { icon: "📌", label: "נעץ / בטל נעיצה בראש", run: clickInside(card, "[data-pin-guide]") },
           { icon: "📑", label: "שכפל מדריך", run: clickInside(card, "[data-dup-guide]") },
           { sep: true },
@@ -4985,6 +5538,9 @@ function resolveEditableTarget(rawEl) {
         actions: [
           { icon: "➕", label: "הוסף תרגיל חדש לתוכנית", primary: true, run: () => $("wkAddExBtn")?.click() },
           { icon: "✏️", label: "ערוך שם, מטרה ודגשי תוכנית", run: () => $("wkEditMetaBtn")?.click() },
+          { icon: "→", label: "הזז תוכנית ימינה ברשימה", run: () => $("wkMovePrevBtn")?.click() },
+          { icon: "←", label: "הזז תוכנית שמאלה ברשימה", run: () => $("wkMoveNextBtn")?.click() },
+          { icon: "📑", label: "שכפל תוכנית אימון", run: () => $("wkDupBtn")?.click() },
           { icon: "➕", label: "צור תוכנית אימון חדשה", run: () => $("addWorkoutBtn")?.click() },
           { sep: true },
           { icon: "🗑️", label: "מחק תוכנית לסל המחזור", danger: true, run: () => $("wkDeleteBtn")?.click() }
@@ -4995,9 +5551,12 @@ function resolveEditableTarget(rawEl) {
       return {
         el: card,
         title: `🍽️ מתכון: ${cardTitle}`,
-        sub: "עריכה, הוספה או מחיקה",
+        sub: "עריכה, סידור, שכפול או מחיקה",
         actions: [
           { icon: "✏️", label: "ערוך מתכון", primary: true, run: clickInside(card, "[data-edit-rec]") },
+          { icon: "↑", label: "הזז למעלה", run: clickInside(card, "[data-move-rec$=':-1']") },
+          { icon: "↓", label: "הזז למטה", run: clickInside(card, "[data-move-rec$=':1']") },
+          { icon: "📑", label: "שכפל מתכון", run: clickInside(card, "[data-dup-rec]") },
           { icon: "➕", label: "הוסף מתכון חדש", run: () => $("addRecipeBtn")?.click() },
           { icon: "🗑️", label: "מחק מתכון לסל המחזור", danger: true, run: clickInside(card, "[data-del-rec]") }
         ]
@@ -5244,7 +5803,16 @@ function setEditMode(enabled) {
     openModal("authRequiredModal");
     return;
   }
+  const wasEdit = state.editMode;
   state.editMode = Boolean(enabled);
+  if (state.editMode && !wasEdit) {
+    editSessionSnapshot = deepClone(state.data);
+    pendingEditSnapshotRefresh = false;
+  } else if (!state.editMode) {
+    editSessionSnapshot = null;
+    pendingEditSnapshotRefresh = false;
+  }
+
   document.body.classList.toggle("edit-mode", state.editMode);
   // הפעלה אוטומטית של עריכה בלחיצה ישירה על כותרות וטקסטים לנוחות מקסימלית
   document.body.classList.toggle("cms-text-edit-mode", state.editMode);
@@ -5275,6 +5843,27 @@ async function finishEditModeAndSave() {
   } else {
     showToast("⚠️ לא יצאנו ממצב עריכה כי השמירה בענן לא הושלמה — בדוק חיבור ולחץ שוב 'שמור'", true);
   }
+}
+
+async function discardEditModeAndExit() {
+  const hasChanges = Boolean(editSessionSnapshot) && JSON.stringify(state.data) !== JSON.stringify(editSessionSnapshot);
+  if (hasChanges || studioHasUnsaved) {
+    if (!confirm("לבטל את כל השינויים שעשית מאז הכניסה למצב עריכה ולצאת ללא שמירה?")) return;
+  }
+  if ($("siteStudioModal")?.classList.contains("open")) {
+    studioHasUnsaved = false;
+    closeModal("siteStudioModal", { skipHistoryBack: true });
+  }
+  if (editSessionSnapshot && hasChanges) {
+    state.data = mergeWithDefaults(deepClone(editSessionSnapshot));
+    saveData("", { allowGuestLocal: true, immediate: false });
+    renderAll();
+    await flushCloudSaveNow(false);
+  } else {
+    renderAll();
+  }
+  setEditMode(false);
+  showToast("↩️ יצאת ללא שמירה — האתר חזר בדיוק למצב שלפני העריכה");
 }
 
 function applyTheme(isLight) {
@@ -5339,7 +5928,9 @@ function bindEvents() {
   $("toggleEditModeBtn").onclick = toggleEditSmart;
   $("mToggleEditBtn").onclick = toggleEditSmart;
   $("exitEditModeBtn").onclick = finishEditModeAndSave;
+  $("discardEditModeBtn")?.addEventListener("click", discardEditModeAndExit);
   $("editDockSaveExitBtn")?.addEventListener("click", finishEditModeAndSave);
+  $("editDockDiscardExitBtn")?.addEventListener("click", discardEditModeAndExit);
   $("editDockSaveNowBtn")?.addEventListener("click", () => flushCloudSaveNow(true));
   $("editDockStudioBtn")?.addEventListener("click", () => openSiteStudio("identity"));
 
@@ -5357,14 +5948,18 @@ function bindEvents() {
   });
 
   document.querySelectorAll("#studioTabsBar [data-studio-tab]").forEach((b) => {
-    b.onclick = async () => {
+    b.onclick = () => {
       if (b.dataset.studioTab === activeStudioTab) return;
       if (studioHasUnsaved && activeStudioTab !== "json") {
-        await saveCurrentStudioTab({ silent: true });
+        applyCurrentStudioTabToStateOnly();
+        renderAll();
       }
+      const keepDirty = studioHasUnsaved;
       renderSiteStudioTab(b.dataset.studioTab);
+      if (keepDirty) markStudioDirty(true);
     };
   });
+  $("studioFooterDiscardCloseBtn")?.addEventListener("click", () => discardSiteStudioAndClose());
   $("studioFooterSaveBtn")?.addEventListener("click", () => saveCurrentStudioTab({ silent: false }));
   $("studioFooterSaveCloseBtn")?.addEventListener("click", async () => {
     const ok = await saveCurrentStudioTab({ silent: false });
