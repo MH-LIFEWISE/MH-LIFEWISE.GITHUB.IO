@@ -865,6 +865,21 @@
     </div>
   </div>
 
+  <!-- Universal Long-Press / Right-Click Contextual Object Editor -->
+  <div id="cmsHoldRing" class="cms-hold-ring" hidden aria-hidden="true"></div>
+  <div id="cmsContextBackdrop" class="cms-ctx-backdrop" hidden>
+    <div id="cmsContextMenu" class="cms-ctx-menu" role="menu" aria-label="תפריט עריכת אובייקט">
+      <div class="cms-ctx-head">
+        <div style="min-width:0;">
+          <div id="cmsCtxTitle" class="cms-ctx-title">עריכת אובייקט</div>
+          <div id="cmsCtxSub" class="cms-ctx-sub"></div>
+        </div>
+        <button type="button" id="cmsCtxCloseBtn" class="modal-close" style="width:30px;height:30px;font-size:0.86rem;" aria-label="סגור">✕</button>
+      </div>
+      <div id="cmsCtxActions" class="cms-ctx-actions"></div>
+    </div>
+  </div>
+
   <input type="file" id="bannerImageUploadInput" accept="image/*" hidden>
   <input type="file" id="brandIconUploadInput" accept="image/*" hidden>
 
