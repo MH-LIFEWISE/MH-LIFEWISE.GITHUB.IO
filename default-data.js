@@ -117,7 +117,8 @@ export const DEFAULT_LIFE_DATA = {
       "fontScale": 100,
       "customCss": ""
     },
-    "textOverrides": {}
+    "textOverrides": {},
+    "hiddenBlocks": []
   },
   "dailyPhases": [
     {
