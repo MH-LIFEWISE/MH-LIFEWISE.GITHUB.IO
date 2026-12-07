@@ -25,7 +25,8 @@ export function isAdminEmail(email = "") {
 
 export function getActiveFirebaseConfig() {
   try {
-    const saved = JSON.parse(localStorage.getItem("MH-LIFEWISE_firebase_cfg_v1") || "null");
+    const raw = localStorage.getItem("MH-LIFEWISE_firebase_cfg_v1") || localStorage.getItem("mh_life_firebase_cfg_v1") || "null";
+    const saved = JSON.parse(raw);
     if (saved && saved.apiKey && saved.projectId) return saved;
   } catch (_) {}
   if (DEFAULT_FIREBASE_CONFIG.apiKey && DEFAULT_FIREBASE_CONFIG.projectId) {
