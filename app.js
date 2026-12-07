@@ -1,12 +1,14 @@
 import { DEFAULT_LIFE_DATA } from "./default-data.js";
 import { getActiveFirebaseConfig, isAdminEmail } from "./firebase-config.js";
 
-const STORAGE_GUEST_KEY = "mh_life_os_guest_v2";
-const STORAGE_UI_KEY = "mh_life_os_ui_v2";
-const STORAGE_THEME_KEY = "mh_life_os_theme_v1";
-const STORAGE_AI_KEY = "mh_life_os_ai_cfg_v1";
-const STORAGE_LEGAL_ACK_KEY = "mh_life_os_legal_ack_v1";
-const STORAGE_ADMIN_KNOWN_KEY = "mh_life_os_admin_known_v1";
+const STORAGE_GUEST_KEY = "MH-LIFEWISE_guest_v2";
+const STORAGE_UI_KEY = "MH-LIFEWISE_ui_v2";
+const STORAGE_THEME_KEY = "MH-LIFEWISE_theme_v1";
+const STORAGE_AI_KEY = "MH-LIFEWISE_ai_cfg_v1";
+const STORAGE_LEGAL_ACK_KEY = "MH-LIFEWISE_legal_ack_v1";
+const STORAGE_ADMIN_KNOWN_KEY = "MH-LIFEWISE_admin_known_v1";
+const STORAGE_ADMIN_SCOPE_KEY = "MH-LIFEWISE_admin_scope_v1";
+const STORAGE_DIRTY_PREFIX = "MH-LIFEWISE_dirty_";
 
 const $ = (id) => document.getElementById(id);
 
@@ -226,8 +228,8 @@ function loadScopedLocalData(storageKey) {
 }
 
 function getCurrentStorageKey() {
-  if (state.editScope.type === "global") return "mh_life_os_global_cache_v2";
-  if (state.editScope.uid) return `mh_life_os_user_${state.editScope.uid}`;
+  if (state.editScope.type === "global") return "MH-LIFEWISE_global_cache_v2";
+  if (state.editScope.uid) return `MH-LIFEWISE_user_${state.editScope.uid}`;
   return STORAGE_GUEST_KEY;
 }
 
