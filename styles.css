@@ -1001,3 +1001,193 @@ body.light-mode .rest-timer-dock {
     gap: 4px 10px;
   }
 }
+
+/* =========================================================================
+   Full Site CMS Studio, Announcement Bar & Inline Visual Editing
+   ========================================================================= */
+.site-announcement-bar {
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--text);
+  padding: 7px 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.site-announcement-bar.tone-warm {
+  background: var(--warm-soft);
+  border-color: rgba(223, 190, 143, 0.45);
+}
+.site-announcement-bar.tone-danger {
+  background: var(--danger-soft);
+  border-color: rgba(226, 120, 120, 0.45);
+}
+.site-announcement-inner {
+  text-align: center;
+  line-height: 1.45;
+}
+
+.banner-edit-btn.is-text-btn {
+  left: 132px;
+}
+
+.cms-inline-edit-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  margin-right: 6px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-strong);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.74rem;
+  font-weight: 800;
+  vertical-align: middle;
+}
+body.edit-mode .cms-inline-edit-btn {
+  display: inline-flex;
+}
+
+body.edit-mode.cms-text-edit-mode [data-cms-text] {
+  outline: 1.5px dashed var(--warm);
+  outline-offset: 3px;
+  border-radius: 6px;
+  cursor: pointer !important;
+  transition: background-color 0.18s ease;
+}
+body.edit-mode.cms-text-edit-mode [data-cms-text]:hover {
+  background: var(--warm-soft);
+}
+
+.studio-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.studio-tab-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all var(--ease);
+}
+.studio-tab-btn.active {
+  background: var(--accent);
+  color: #091714;
+  border-color: transparent;
+}
+body.light-mode .studio-tab-btn.active {
+  color: #ffffff;
+}
+
+.studio-card {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+.studio-card h4 {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--accent);
+}
+.studio-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  margin-bottom: 7px;
+  flex-wrap: wrap;
+}
+.studio-check-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.studio-check-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.studio-check-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.studio-color-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.studio-color-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+.studio-color-box input[type="color"] {
+  width: 38px;
+  height: 30px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.studio-logo-preview {
+  width: 52px;
+  height: 52px;
+  border-radius: 13px;
+  object-fit: cover;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+.studio-json-area {
+  width: 100%;
+  min-height: 320px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  direction: ltr;
+  text-align: left;
+  resize: vertical;
+}
+@media (max-width: 720px) {
+  .studio-check-grid,
+  .studio-color-grid {
+    grid-template-columns: 1fr;
+  }
+  .banner-edit-btn.is-text-btn {
+    left: 10px;
+    top: 44px;
+  }
+}
