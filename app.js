@@ -5028,11 +5028,11 @@ function bindEvents() {
 
   $("saveFirebaseCfgBtn").onclick = () => {
     const raw = $("firebaseCfgTextarea").value.trim();
-    if (!raw) { localStorage.removeItem("mh_life_firebase_cfg_v1"); showToast("הגדרות Firebase נוקו — רענן"); return; }
+    if (!raw) { localStorage.removeItem("MH-LIFEWISE_firebase_cfg_v1"); showToast("הגדרות Firebase נוקו — רענן"); return; }
     try {
       const parsed = JSON.parse(raw);
       if (!parsed.apiKey || !parsed.projectId) throw new Error("חסר apiKey או projectId");
-      localStorage.setItem("mh_life_firebase_cfg_v1", JSON.stringify(parsed));
+      localStorage.setItem("MH-LIFEWISE_firebase_cfg_v1", JSON.stringify(parsed));
       showToast("✅ הגדרות Firebase נשמרו — מתחבר...");
       setTimeout(() => location.reload(), 600);
     } catch (err) { showToast("❌ JSON לא תקין: " + err.message, true); }
