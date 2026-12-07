@@ -1247,3 +1247,158 @@ body:has(.modal-backdrop.open) .floating-edit-dock {
     padding: 8px 10px;
   }
 }
+
+/* =========================================================================
+   Universal Long-Press / Right-Click Object Inspector (Edit Mode)
+   ========================================================================= */
+body.edit-mode main,
+body.edit-mode .top-header,
+body.edit-mode .site-footer,
+body.edit-mode .mobile-nav,
+body.edit-mode .site-announcement-bar {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+body.edit-mode input,
+body.edit-mode textarea,
+body.edit-mode select {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+.cms-inspected-target {
+  outline: 2.5px solid var(--accent) !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 6px var(--accent-soft) !important;
+  border-radius: 12px;
+  position: relative;
+  z-index: 12;
+}
+
+.cms-hold-ring {
+  position: fixed;
+  width: 52px;
+  height: 52px;
+  margin-left: -26px;
+  margin-top: -26px;
+  border-radius: 50%;
+  border: 3px solid var(--accent);
+  background: var(--accent-soft);
+  pointer-events: none;
+  z-index: 2600;
+  animation: cmsHoldFill 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes cmsHoldFill {
+  from { transform: scale(0.45); opacity: 0.25; }
+  to { transform: scale(1.15); opacity: 0.95; }
+}
+
+.cms-ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2500;
+  background: rgba(6, 12, 14, 0.42);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+.cms-ctx-menu {
+  position: fixed;
+  width: min(310px, calc(100vw - 24px));
+  max-height: 74dvh;
+  background: var(--surface-solid);
+  color: var(--text);
+  border: 1.5px solid var(--border-strong);
+  border-radius: 18px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: fadeUp 0.16s ease;
+}
+.cms-ctx-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 13px;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
+}
+.cms-ctx-title {
+  font-size: 0.9rem;
+  font-weight: 900;
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cms-ctx-sub {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cms-ctx-actions {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-y: auto;
+}
+.cms-ctx-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.87rem;
+  font-weight: 700;
+  text-align: right;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.cms-ctx-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--border-strong);
+  color: var(--accent);
+}
+.cms-ctx-btn.is-primary {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--border-strong);
+}
+.cms-ctx-btn.is-danger {
+  color: var(--danger);
+}
+.cms-ctx-btn.is-danger:hover {
+  background: var(--danger-soft);
+  border-color: rgba(226, 120, 120, 0.4);
+  color: var(--danger);
+}
+.cms-ctx-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 3px 4px;
+}
+
+@media (max-width: 720px) {
+  .cms-ctx-menu {
+    left: 10px !important;
+    right: 10px !important;
+    top: auto !important;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    width: auto;
+    max-height: 70dvh;
+    border-radius: 20px;
+  }
+  .cms-ctx-btn {
+    padding: 11px 13px;
+    font-size: 0.93rem;
+  }
+}
