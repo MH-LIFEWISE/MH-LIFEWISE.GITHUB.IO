@@ -4180,7 +4180,7 @@ function renderSiteStudioTab(tab) {
       </div>
 
       <div class="studio-card">
-        <h4>⚙️ הגדרות חיבור Firebase (`firebase-config.js`) וחוקי אבטחה (`firestore.rules`)</h4>
+        <h4>⚙️ הגדרות חיבור Firebase (<code>firebase-config.js</code>) וחוקי אבטחה (<code>firestore.rules</code>)</h4>
         <div class="form-group">
           <label>Firebase Config JSON (נשמר בדפדפן ודורס את ברירת המחדל)</label>
           <textarea id="stFbConfigEditor" rows="4" class="input-field studio-json-area" style="min-height:105px;">${escapeHtml(fbCfg ? JSON.stringify(fbCfg, null, 2) : "")}</textarea>
@@ -4318,12 +4318,14 @@ function renderSiteStudioTab(tab) {
       try {
         const parsed = JSON.parse($("stFbConfigEditor").value.trim());
         if (!parsed.apiKey || !parsed.projectId) throw new Error("חסר apiKey או projectId");
-        localStorage.setItem("mh_life_firebase_cfg_v1", JSON.stringify(parsed));
+        localStorage.setItem("MH-LIFEWISE_firebase_cfg_v1", JSON.stringify(parsed));
+        localStorage.removeItem("mh_life_firebase_cfg_v1");
         showToast("✅ הגדרות Firebase נשמרו — מרענן להתחברות...");
         setTimeout(() => location.reload(), 650);
       } catch (err) { showToast(`❌ JSON לא תקין: ${err.message}`, true); }
     };
     $("stResetFbConfigBtn").onclick = () => {
+      localStorage.removeItem("MH-LIFEWISE_firebase_cfg_v1");
       localStorage.removeItem("mh_life_firebase_cfg_v1");
       showToast("↩️ אופס להגדרות ברירת המחדל — מרענן...");
       setTimeout(() => location.reload(), 650);
@@ -5172,6 +5174,22 @@ function resolveEditableTarget(rawEl) {
     };
   }
 
+  // 1.5 כפתור או קישור פעיל עם טקסט ניתן לעריכה
+  const btnTextTarget = rawEl.closest("button[data-cms-text], a[data-cms-text]");
+  if (btnTextTarget) {
+    return {
+      el: btnTextTarget,
+      title: "🔘 כפתור / קישור",
+      sub: btnTextTarget.textContent.trim().slice(0, 44),
+      actions: [
+        { icon: "✏️", label: "שנה את הכיתוב על הכפתור", primary: true, run: () => openDirectTextOverrideEditor(btnTextTarget, "✏️ עריכת כיתוב כפתור") },
+        ...(btnTextTarget.id === "driveExercisesLink" || btnTextTarget.id === "driveMotivationLink"
+          ? [{ icon: "🔗", label: "ערוך כתובת הקישור בסטודיו", run: () => openSiteStudio("identity") }]
+          : [])
+      ]
+    };
+  }
+
   // 2. לשונית ניווט (דסקטופ או מובייל)
   const tabBtn = rawEl.closest(".tab-btn[data-tab], .mnav-btn[data-tab]");
   if (tabBtn) {
@@ -5977,6 +5995,7 @@ function bindEvents() {
     if (!state.editMode || !document.body.classList.contains("cms-text-edit-mode")) return;
     const target = e.target.closest("[data-cms-text]");
     if (!target || target.closest(".modal-backdrop")) return;
+    if (target.matches("button, a") || target.closest("button, a")) return;
     e.preventDefault();
     e.stopPropagation();
     const key = target.dataset.cmsText;
