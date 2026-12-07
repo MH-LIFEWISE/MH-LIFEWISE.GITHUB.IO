@@ -137,6 +137,38 @@ const state = {
   pendingPostLoginEdit: false
 };
 
+function mergeCmsConfig(parsedCms = {}) {
+  const baseCms = deepClone(DEFAULT_LIFE_DATA.cms || {});
+  const src = (parsedCms && typeof parsedCms === "object") ? parsedCms : {};
+  const mergedTabs = {};
+  Object.keys(baseCms.tabs || {}).forEach((k) => {
+    mergedTabs[k] = { ...baseCms.tabs[k], ...(src.tabs?.[k] || {}) };
+  });
+  const mergedBannersText = {};
+  Object.keys(baseCms.bannersText || {}).forEach((k) => {
+    mergedBannersText[k] = { ...baseCms.bannersText[k], ...(src.bannersText?.[k] || {}) };
+  });
+  return {
+    ...baseCms,
+    ...src,
+    announcement: { ...baseCms.announcement, ...(src.announcement || {}) },
+    tabs: mergedTabs,
+    bannersText: mergedBannersText,
+    widgets: { ...baseCms.widgets, ...(src.widgets || {}) },
+    breathModes: Array.isArray(src.breathModes) && src.breathModes.length ? src.breathModes : baseCms.breathModes,
+    timerPresets: Array.isArray(src.timerPresets) && src.timerPresets.length ? src.timerPresets : baseCms.timerPresets,
+    sectionTitles: { ...baseCms.sectionTitles, ...(src.sectionTitles || {}) },
+    legal: { ...baseCms.legal, ...(src.legal || {}) },
+    theme: { ...baseCms.theme, ...(src.theme || {}) },
+    textOverrides: { ...(baseCms.textOverrides || {}), ...(src.textOverrides || {}) }
+  };
+}
+
+function ensureCms() {
+  state.data.cms = mergeCmsConfig(state.data.cms);
+  return state.data.cms;
+}
+
 function mergeWithDefaults(parsed) {
   const base = deepClone(DEFAULT_LIFE_DATA);
   if (!parsed || typeof parsed !== "object") return base;
@@ -148,10 +180,10 @@ function mergeWithDefaults(parsed) {
       ...(parsed.meta || {}),
       banners: { ...base.meta.banners, ...(parsed.meta?.banners || {}) }
     },
+    cms: mergeCmsConfig(parsed.cms),
     nutrition: { ...base.nutrition, ...(parsed.nutrition || {}) },
-    scientificAudit: base.scientificAudit
+    scientificAudit: Array.isArray(parsed.scientificAudit) ? parsed.scientificAudit : base.scientificAudit
   };
-
   // שדרוג אוטומטי חכם: מוסיף את תוכנית "אריכות ימים במינימום זמן" אם לא קיימת ולא נמחקה במכוון לסל
   const hasLongevity = (merged.workouts || []).some((w) => w.id === "w-longevity-express");
   const deletedLongevity = (merged.trash || []).some((t) => t.payload?.id === "w-longevity-express");
@@ -626,9 +658,11 @@ function restoreTrashItem(trashId) {
     if (cl) cl.items.push(p);
   } else if (entry.kind === "checkup") state.data.checkups.push(p);
   else if (entry.kind === "journal") state.data.journalEntries.unshift(p);
- else if (entry.kind === "pain") state.data.painLogs.unshift(p);
+  else if (entry.kind === "pain") state.data.painLogs.unshift(p);
   else if (entry.kind === "calorieLog") { state.data.calorieLogs = state.data.calorieLogs || []; state.data.calorieLogs.unshift(p); }
   else if (entry.kind === "mealPlan") { state.data.aiMealPlans = state.data.aiMealPlans || []; state.data.aiMealPlans.unshift(p); }
+  else if (entry.kind === "foodGroup") { state.data.nutrition.foodGroups = state.data.nutrition.foodGroups || []; state.data.nutrition.foodGroups.push(p); }
+  else if (entry.kind === "auditItem") { state.data.scientificAudit = state.data.scientificAudit || []; state.data.scientificAudit.push(p); }
 
   saveData(`♻️ שוחזר: ${entry.label}`);
   renderAll();
@@ -697,6 +731,328 @@ function renderMetaAndBanners() {
   if ($("driveExercisesLink")) $("driveExercisesLink").href = safeUrl(m.driveExercisesUrl) || "#";
   if ($("driveMotivationLink")) $("driveMotivationLink").href = safeUrl(m.driveMotivationUrl) || "#";
   if ($("footerCopyrightYear")) $("footerCopyrightYear").textContent = String(new Date().getFullYear());
+  applyCmsToDom();
+}
+
+function applyCmsTheme(theme) {
+  let styleEl = $("cmsDynamicThemeStyle");
+  if (!styleEl) {
+    styleEl = document.createElement("style");
+    styleEl.id = "cmsDynamicThemeStyle";
+    document.head.appendChild(styleEl);
+  }
+  const rad = Math.max(8, Math.min(28, Number(theme.radius) || 18));
+  const scale = Math.max(85, Math.min(120, Number(theme.fontScale) || 100));
+  const safeCustomCss = String(theme.customCss || "").replace(/<\/style/gi, "");
+  styleEl.textContent = `
+    html { font-size: ${scale}%; }
+    :root {
+      --accent: ${theme.accentDark || "#6ec4a8"};
+      --warm: ${theme.warmDark || "#dfbe8f"};
+      --radius: ${rad}px;
+    }
+    body.light-mode {
+      --accent: ${theme.accentLight || "#2f7d66"};
+      --warm: ${theme.warmLight || "#b58443"};
+    }
+    ${safeCustomCss}
+  `;
+}
+
+function registerInlineCmsTextTargets() {
+  const map = [
+    ["toolWaterTitle", "#view-today .tools-grid > .tool-card:nth-child(1) .tool-title > span:first-child"],
+    ["toolBreathTitle", "#view-today .tools-grid > .tool-card:nth-child(2) .tool-title > span:first-child"],
+    ["toolTimerTitle", "#view-today .tools-grid > .tool-card:nth-child(3) .tool-title > span:first-child"],
+    ["calcCardTitle", "#view-nutrition > .grid-2 > .card:nth-child(1) .card-title"],
+    ["principlesCardTitle", "#view-nutrition > .grid-2 > .card:nth-child(2) .card-title"],
+    ["calTrackerTitle", "#view-nutrition .featured-workout .card-title"],
+    ["calTrackerSub", "#view-nutrition .featured-workout .card-subtitle"],
+    ["aiPlanTitle", "#aiPlanGenerateBtn"],
+    ["journalCardTitle", "#journalForm"],
+    ["painCardTitle", "#painForm"]
+  ];
+
+  const assignTarget = (el, key) => {
+    if (!el) return;
+    if (!el.dataset.cmsText) {
+      el.dataset.cmsText = key;
+      el.dataset.cmsDefaultText = el.textContent.trim();
+    }
+  };
+
+  map.forEach(([key, sel]) => {
+    if (key === "aiPlanTitle") {
+      const card = $(sel.slice(1))?.closest(".card");
+      assignTarget(card?.querySelector(".card-title"), "aiPlanCardTitle");
+      assignTarget(card?.querySelector(".card-subtitle"), "aiPlanCardSub");
+    } else if (key === "journalCardTitle" || key === "painCardTitle") {
+      const card = $(sel.slice(1))?.closest(".card");
+      assignTarget(card?.querySelector(".card-title"), key);
+    } else {
+      assignTarget(document.querySelector(sel), key);
+    }
+  });
+}
+
+function applyCmsToDom() {
+  const cms = ensureCms();
+  registerInlineCmsTextTargets();
+
+  // 1. לוגו ו-Favicon
+  const iconSrc = cms.brandIcon || "./icon.svg";
+  const brandImg = document.querySelector(".brand-icon");
+  if (brandImg) brandImg.src = iconSrc;
+  document.querySelector('link[rel="icon"]')?.setAttribute("href", iconSrc);
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute("href", iconSrc);
+
+  // 2. עיצוב ו-CSS חי
+  applyCmsTheme(cms.theme || {});
+
+  // 3. פס הודעה עליון
+  const annBar = $("siteAnnouncementBar");
+  if (annBar) {
+    const showAnn = Boolean(cms.announcement?.enabled && String(cms.announcement?.text || "").trim());
+    annBar.hidden = !showAnn;
+    annBar.className = `site-announcement-bar tone-${cms.announcement?.tone || "info"}`;
+    if ($("siteAnnouncementText")) $("siteAnnouncementText").textContent = cms.announcement?.text || "";
+  }
+
+  // 4. לשוניות ניווט (שמות, אייקונים והצגה/הסתרה)
+  const tabKeys = ["today", "guides", "fitness", "nutrition", "home", "journal"];
+  let visibleTabCount = 0;
+  tabKeys.forEach((k) => { if (cms.tabs?.[k]?.visible !== false) visibleTabCount++; });
+
+  tabKeys.forEach((k) => {
+    const cfg = cms.tabs?.[k] || {};
+    const isVisible = visibleTabCount === 0 ? k === "today" : cfg.visible !== false;
+    const dBtn = document.querySelector(`.desktop-tabs [data-tab="${k}"]`);
+    if (dBtn) {
+      dBtn.hidden = !isVisible;
+      dBtn.textContent = `${cfg.icon || ""} ${cfg.label || k}`.trim();
+    }
+    const mBtn = document.querySelector(`.mobile-nav [data-tab="${k}"]`);
+    if (mBtn) {
+      mBtn.hidden = !isVisible;
+      const spans = mBtn.querySelectorAll("span");
+      if (spans[0]) spans[0].textContent = cfg.icon || "";
+      if (spans[1]) spans[1].textContent = cfg.mobileLabel || cfg.label || k;
+    }
+  });
+  if (cms.tabs?.[state.activeTab]?.visible === false) {
+    const firstVis = tabKeys.find((k) => cms.tabs?.[k]?.visible !== false) || "today";
+    if (firstVis !== state.activeTab) switchTab(firstVis, { skipHistory: true });
+  }
+
+  // 5. ווידג׳טים וחיפוש
+  const w = cms.widgets || {};
+  const searchWrap = document.querySelector(".search-bar-wrap");
+  if (searchWrap) searchWrap.hidden = w.showSearch === false;
+  if ($("globalSearchInput") && cms.searchPlaceholder) {
+    $("globalSearchInput").placeholder = cms.searchPlaceholder;
+  }
+  const toolCards = document.querySelectorAll("#view-today .tools-grid > .tool-card");
+  if (toolCards[0]) toolCards[0].hidden = w.showWater === false;
+  if (toolCards[1]) toolCards[1].hidden = w.showBreath === false;
+  if (toolCards[2]) toolCards[2].hidden = w.showTimer === false;
+  const calCard = $("calSummaryBadge")?.closest(".card");
+  if (calCard) calCard.hidden = w.showAiCalories === false;
+  const planCard = $("aiPlanGenerateBtn")?.closest(".card");
+  if (planCard) planCard.hidden = w.showAiMealPlans === false;
+  if ($("openAuditBtn")) $("openAuditBtn").hidden = w.showAuditBtn === false;
+  if ($("mOpenAuditBtn")) $("mOpenAuditBtn").hidden = w.showAuditBtn === false;
+
+  // 6. מצבי נשימה וטיימר דינמיים + כפתורי עריכה מהירים עליהם
+  const bSel = $("breathModeSelect");
+  if (bSel && Array.isArray(cms.breathModes)) {
+    const prevVal = bSel.value;
+    bSel.innerHTML = cms.breathModes.map((bm) =>
+      `<option value="${escapeHtml(bm.pattern)}">${escapeHtml(bm.label)}</option>`
+    ).join("");
+    if (cms.breathModes.some((bm) => bm.pattern === prevVal)) bSel.value = prevVal;
+    const bHead = bSel.closest(".tool-title");
+    if (bHead && !bHead.querySelector("[data-cms-edit-breath]")) {
+      const eb = document.createElement("button");
+      eb.type = "button";
+      eb.className = "cms-inline-edit-btn";
+      eb.dataset.cmsEditBreath = "1";
+      eb.textContent = "⚙️ מצבים";
+      eb.onclick = () => openSiteStudio("nav");
+      bHead.appendChild(eb);
+    }
+  }
+
+  const presetRow = document.querySelector("#view-today .preset-row");
+  if (presetRow && Array.isArray(cms.timerPresets)) {
+    presetRow.innerHTML = cms.timerPresets.map((tp) =>
+      `<button type="button" class="btn btn-xs" data-timer-sec="${Number(tp.sec) || 60}" data-timer-name="${escapeHtml(tp.name || tp.label)}">${escapeHtml(tp.label)}</button>`
+    ).join("");
+    presetRow.querySelectorAll("[data-timer-sec]").forEach((btn) => {
+      btn.onclick = () => {
+        state.timerRunning = false;
+        clearInterval(state.timerIntervalId);
+        state.timerInitial = Math.max(5, Number(btn.dataset.timerSec) || 60);
+        state.timerSeconds = state.timerInitial;
+        $("timerLabelTag").textContent = btn.dataset.timerName;
+        updateTimerDisplay();
+      };
+    });
+    const tHead = $("timerLabelTag")?.closest(".tool-title");
+    if (tHead && !tHead.querySelector("[data-cms-edit-timer]")) {
+      const et = document.createElement("button");
+      et.type = "button";
+      et.className = "cms-inline-edit-btn";
+      et.dataset.cmsEditTimer = "1";
+      et.textContent = "⚙️ קיצורים";
+      et.onclick = () => openSiteStudio("nav");
+      tHead.appendChild(et);
+    }
+  }
+
+  // 7. טקסט וכפתורי עריכה לכל 6 הבאנרים
+  tabKeys.forEach((key) => {
+    const bannerEl = document.querySelector(`#view-${key} .calm-banner`);
+    if (!bannerEl) return;
+    const bt = cms.bannersText?.[key] || {};
+    const eyeEl = bannerEl.querySelector(".calm-banner-eyebrow");
+    const h2El = bannerEl.querySelector("h2");
+    const pEl = bannerEl.querySelector("p");
+    if (key === "today") {
+      if (bt.eyebrow && eyeEl) eyeEl.textContent = bt.eyebrow;
+      if (bt.title && h2El) h2El.textContent = bt.title;
+      if (bt.desc && pEl) pEl.textContent = bt.desc;
+    } else {
+      if (eyeEl && bt.eyebrow !== undefined) eyeEl.textContent = bt.eyebrow;
+      if (h2El && bt.title !== undefined) h2El.textContent = bt.title;
+      if (pEl && bt.desc !== undefined) pEl.textContent = bt.desc;
+    }
+    if (!bannerEl.querySelector("[data-edit-banner-text]")) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "banner-edit-btn is-text-btn";
+      btn.dataset.editBannerText = key;
+      btn.textContent = "✏️ ערוך טקסט";
+      btn.onclick = () => openBannerTextEditor(key);
+      bannerEl.appendChild(btn);
+    }
+  });
+
+  // 8. כותרות מדורים + כפתורי עריכה ישירה + הוספת קבוצת מזון
+  const secTargets = [
+    ["todayPhases", document.querySelector("#view-today .section-bar h3")],
+    ["nutritionRecipes", document.querySelectorAll("#view-nutrition .section-bar h3")[0]],
+    ["nutritionFoods", document.querySelectorAll("#view-nutrition .section-bar h3")[1]],
+    ["nutritionSupps", document.querySelectorAll("#view-nutrition .section-bar h3")[2]],
+    ["homeMaint", document.querySelectorAll("#view-home .section-bar h3")[0]],
+    ["homeChecklists", document.querySelectorAll("#view-home .section-bar h3")[1]],
+    ["journalCheckups", document.querySelector("#view-journal .section-bar h3")]
+  ];
+  secTargets.forEach(([key, h3]) => {
+    if (!h3) return;
+    const txt = cms.sectionTitles?.[key];
+    if (txt) {
+      let span = h3.querySelector(".cms-sec-text");
+      if (!span) {
+        h3.textContent = "";
+        span = document.createElement("span");
+        span.className = "cms-sec-text";
+        h3.appendChild(span);
+      }
+      span.textContent = txt;
+    }
+    if (!h3.querySelector(".cms-inline-edit-btn")) {
+      const eb = document.createElement("button");
+      eb.type = "button";
+      eb.className = "cms-inline-edit-btn";
+      eb.textContent = "✏️";
+      eb.title = "ערוך כותרת מדור";
+      eb.onclick = () => openEditorModal({
+        title: "✏️ עריכת כותרת מדור",
+        fields: [{ name: "title", label: "כותרת", value: cms.sectionTitles?.[key] || h3.textContent.trim(), required: true }],
+        onSave: (v) => {
+          ensureCms().sectionTitles[key] = v.title.trim();
+          saveData("✅ כותרת המדור עודכנה");
+          applyCmsToDom();
+        }
+      });
+      h3.appendChild(eb);
+    }
+  });
+
+  const foodBar = $("foodGroupsGrid")?.previousElementSibling;
+  if (foodBar && !$("addFoodGroupBtn")) {
+    const addFgBtn = document.createElement("button");
+    addFgBtn.type = "button";
+    addFgBtn.id = "addFoodGroupBtn";
+    addFgBtn.className = "btn btn-sm btn-soft";
+    addFgBtn.textContent = "+ קבוצת מזון";
+    addFgBtn.onclick = () => openEditorModal({
+      title: "➕ הוספת קבוצת מזון מומלצת",
+      fields: [
+        { name: "name", label: "שם הקבוצה", required: true },
+        { name: "items", label: "מזונות מומלצים", type: "textarea", rows: 3, required: true }
+      ],
+      onSave: (v) => {
+        state.data.nutrition.foodGroups = state.data.nutrition.foodGroups || [];
+        state.data.nutrition.foodGroups.push({ name: v.name.trim(), items: v.items.trim() });
+        saveData("✅ קבוצת מזון נוספה");
+        renderNutrition();
+      }
+    });
+    foodBar.appendChild(addFgBtn);
+  }
+
+  // 9. פוטר וחלון זכויות יוצרים
+  const legal = cms.legal || {};
+  const yearStr = String(new Date().getFullYear());
+  const footerSpan = document.querySelector("#siteFooter .site-footer-inner > span");
+  if (footerSpan && legal.footerText) {
+    footerSpan.textContent = legal.footerText.replace(/\{year\}/g, yearStr);
+  }
+  if ($("openLegalModalBtn") && legal.footerLinkLabel) {
+    $("openLegalModalBtn").textContent = legal.footerLinkLabel;
+  }
+  const legalTitleEl = document.querySelector("#legalNoticeModal .modal-header h3");
+  if (legalTitleEl && legal.modalTitle) legalTitleEl.textContent = legal.modalTitle;
+  const legalCard = document.querySelector("#legalNoticeModal .legal-notice-card");
+  if (legalCard && legal.copyrightBody) {
+    legalCard.innerHTML = `
+      <p style="margin-top:0;"><strong>${escapeHtml(legal.copyrightTitle || "")}</strong></p>
+      <p style="white-space:pre-line;">${escapeHtml(legal.copyrightBody || "")}</p>
+      <hr class="legal-divider">
+      <p style="margin-bottom:0;white-space:pre-line;"><strong>⚠️ הבהרת אחריות:</strong> ${escapeHtml(legal.disclaimerBody || "")}</p>
+    `;
+  }
+
+  // 10. עקיפות טקסט חופשיות ([data-cms-text])
+  const overrides = cms.textOverrides || {};
+  document.querySelectorAll("[data-cms-text]").forEach((el) => {
+    const key = el.dataset.cmsText;
+    const custom = overrides[key];
+    el.textContent = (custom !== undefined && custom !== "") ? custom : (el.dataset.cmsDefaultText || el.textContent);
+  });
+}
+
+function openBannerTextEditor(key) {
+  const cms = ensureCms();
+  const cur = cms.bannersText?.[key] || {};
+  openEditorModal({
+    title: `✏️ עריכת טקסט באנר (${cms.tabs?.[key]?.label || key})`,
+    fields: [
+      { name: "eyebrow", label: "שורת על קטנה (בהיום שלי: ריק = תאריך אוטומטי)", value: cur.eyebrow || "" },
+      { name: "title", label: "כותרת ראשית (בהיום שלי: ריק = ברכה אוטומטית)", value: cur.title || "" },
+      { name: "desc", label: "תיאור / מוטו (בהיום שלי: ריק = מוטו האתר)", type: "textarea", rows: 3, value: cur.desc || "" }
+    ],
+    onSave: (v) => {
+      ensureCms().bannersText[key] = {
+        eyebrow: v.eyebrow.trim(),
+        title: v.title.trim(),
+        desc: v.desc.trim()
+      };
+      saveData("✅ טקסט הבאנר עודכן");
+      renderMetaAndBanners();
+    }
+  });
 }
 
 // =========================================================================
@@ -735,7 +1091,7 @@ function renderToday() {
       </div>
 
       <div class="check-list">
-        ${(phase.items || []).map((it) => `
+        ${(phase.items || []).map((it, iIdx) => `
           <div class="check-row ${it.done ? "is-done" : ""}">
             <input type="checkbox" data-toggle-daily="${escapeHtml(phase.id)}::${escapeHtml(it.id)}" ${it.done ? "checked" : ""}>
             <div class="check-text">
@@ -743,6 +1099,8 @@ function renderToday() {
               ${it.tag ? `<span class="tag-pill" style="margin-right:6px;">${escapeHtml(it.tag)}</span>` : ""}
             </div>
             <div class="edit-controls">
+              <button type="button" class="btn btn-xs" data-move-daily="${escapeHtml(phase.id)}::${iIdx}:-1" title="הזז למעלה">↑</button>
+              <button type="button" class="btn btn-xs" data-move-daily="${escapeHtml(phase.id)}::${iIdx}:1" title="הזז למטה">↓</button>
               <button type="button" class="btn btn-xs" data-edit-daily="${escapeHtml(phase.id)}::${escapeHtml(it.id)}">✏️</button>
               <button type="button" class="btn btn-xs btn-danger" data-del-daily="${escapeHtml(phase.id)}::${escapeHtml(it.id)}">✕</button>
             </div>
@@ -795,6 +1153,19 @@ function renderToday() {
         onSave: (vals) => { it.text = vals.text.trim(); it.tag = vals.tag.trim(); saveData("✅ ההרגל עודכן"); renderToday(); }
       });
     };
+  });
+
+  grid.querySelectorAll("[data-move-daily]").forEach((btn) => {
+    btn.onclick = () => requireAuthForEdit(() => {
+      const [pid, rest] = btn.dataset.moveDaily.split("::");
+      const [idxStr, dirStr] = rest.split(":");
+      const ph = state.data.dailyPhases.find((p) => p.id === pid);
+      const i = Number(idxStr), t = i + Number(dirStr);
+      if (!ph || t < 0 || t >= ph.items.length) return;
+      [ph.items[i], ph.items[t]] = [ph.items[t], ph.items[i]];
+      saveData();
+      renderToday();
+    });
   });
 
   grid.querySelectorAll("[data-del-daily]").forEach((btn) => {
@@ -1205,7 +1576,7 @@ function renderFitness() {
       ${wk.notes ? `<div class="guide-note" style="margin-bottom:14px;">🛡️ ${escapeHtml(wk.notes)}</div>` : ""}
 
       <div>
-        ${(wk.exercises || []).map((ex) => {
+        ${(wk.exercises || []).map((ex, exIdx) => {
           const parsedVid = parsePlayableVideoUrl(ex.video);
           const restLabel = ex.rest && ex.rest.trim() !== "-" ? ex.rest : "45–60 ש׳";
           const restSec = parseRestToSeconds(restLabel);
@@ -1241,6 +1612,8 @@ function renderFitness() {
               </div>
             </div>
             <div class="edit-controls">
+              <button type="button" class="btn btn-xs" data-ex-move="${exIdx}:-1" title="הזז למעלה">↑</button>
+              <button type="button" class="btn btn-xs" data-ex-move="${exIdx}:1" title="הזז למטה">↓</button>
               <button type="button" class="btn btn-xs" data-ex-edit="${escapeHtml(ex.id)}">✏️</button>
               <button type="button" class="btn btn-xs btn-danger" data-ex-del="${escapeHtml(ex.id)}">✕</button>
             </div>
@@ -1319,6 +1692,16 @@ function renderFitness() {
     renderFitness();
   };
   $("wkAddExBtn").onclick = () => openExerciseEditor(wk, null);
+  host.querySelectorAll("[data-ex-move]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const [iStr, dStr] = b.dataset.exMove.split(":");
+      const i = Number(iStr), t = i + Number(dStr);
+      if (t < 0 || t >= wk.exercises.length) return;
+      [wk.exercises[i], wk.exercises[t]] = [wk.exercises[t], wk.exercises[i]];
+      saveData();
+      renderFitness();
+    });
+  });
   host.querySelectorAll("[data-ex-edit]").forEach((b) => {
     b.onclick = () => {
       const ex = wk.exercises.find((e) => e.id === b.dataset.exEdit);
@@ -1352,14 +1735,16 @@ function openWorkoutEditor(existing = null) {
     fields: [
       { name: "name", label: "שם התוכנית", value: existing?.name || "", required: true },
       { name: "tag", label: "תגית / תדירות", value: existing?.tag || "" },
+      { name: "featured", label: "הדגשה כמומלץ ⭐", type: "select", options: [{ value: "no", label: "רגיל" }, { value: "yes", label: "⭐ מומלץ ומודגש" }], value: existing?.featured ? "yes" : "no" },
       { name: "goal", label: "מטרת התוכנית", value: existing?.goal || "" },
       { name: "notes", label: "דגשי חימום ובטיחות", type: "textarea", rows: 3, value: existing?.notes || "" }
     ],
     onSave: (v) => {
+      const featured = v.featured === "yes";
       if (existing) {
-        Object.assign(existing, { name: v.name.trim(), tag: v.tag.trim(), goal: v.goal.trim(), notes: v.notes.trim() });
+        Object.assign(existing, { name: v.name.trim(), tag: v.tag.trim(), featured, goal: v.goal.trim(), notes: v.notes.trim() });
       } else {
-        const nw = { id: uid("w"), name: v.name.trim(), tag: v.tag.trim(), goal: v.goal.trim(), notes: v.notes.trim(), exercises: [] };
+        const nw = { id: uid("w"), name: v.name.trim(), tag: v.tag.trim(), featured, goal: v.goal.trim(), notes: v.notes.trim(), exercises: [] };
         state.data.workouts.push(nw);
         state.activeWorkoutId = nw.id;
       }
@@ -1890,7 +2275,10 @@ function renderSavedMealPlans() {
           </div>
           ${pl.summary ? `<p class="card-subtitle">${escapeHtml(pl.summary)}</p>` : ""}
         </div>
-        <button type="button" class="btn btn-xs btn-danger" data-del-plan="${escapeHtml(pl.id)}" title="מחק תפריט">🗑️</button>
+        <div style="display:flex;gap:5px;">
+          <button type="button" class="btn btn-xs" data-edit-plan="${escapeHtml(pl.id)}" title="ערוך תפריט">✏️</button>
+          <button type="button" class="btn btn-xs btn-danger" data-del-plan="${escapeHtml(pl.id)}" title="מחק תפריט">🗑️</button>
+        </div>
       </div>
       ${(pl.meals || []).map((m, idx) => `
         <div class="meal-plan-item">
@@ -1910,6 +2298,30 @@ function renderSavedMealPlans() {
       `).join("")}
     </div>
   `).join("");
+
+  host.querySelectorAll("[data-edit-plan]").forEach((b) => {
+    b.onclick = () => {
+      const pl = plans.find((p) => p.id === b.dataset.editPlan);
+      if (!pl) return;
+      openEditorModal({
+        title: "✏️ עריכת תפריט AI",
+        fields: [
+          { name: "title", label: "כותרת התפריט", value: pl.title || "", required: true },
+          { name: "summary", label: "תיאור קצר", type: "textarea", rows: 2, value: pl.summary || "" },
+          { name: "totalCalories", label: "סה״כ קלוריות", type: "number", value: pl.totalCalories || 0 },
+          { name: "totalProtein", label: "סה״כ חלבון (ג׳)", type: "number", value: pl.totalProtein || 0 }
+        ],
+        onSave: (v) => {
+          pl.title = v.title.trim();
+          pl.summary = v.summary.trim();
+          pl.totalCalories = Math.max(0, Number(v.totalCalories) || 0);
+          pl.totalProtein = Math.max(0, Number(v.totalProtein) || 0);
+          saveData("✅ התפריט עודכן");
+          renderSavedMealPlans();
+        }
+      });
+    };
+  });
 
   host.querySelectorAll("[data-del-plan]").forEach((b) => {
     b.onclick = () => requireAuthForEdit(() => {
@@ -2057,11 +2469,25 @@ function renderNutrition() {
     <article class="card editable-card">
       <div class="card-head">
         <h4 class="card-title">${escapeHtml(fg.name)}</h4>
-        <div class="edit-controls"><button type="button" class="btn btn-xs" data-edit-fg="${i}">✏️</button></div>
+        <div class="edit-controls">
+          <button type="button" class="btn btn-xs" data-move-fg="${i}:-1" title="הזז">↑</button>
+          <button type="button" class="btn btn-xs" data-move-fg="${i}:1" title="הזז">↓</button>
+          <button type="button" class="btn btn-xs" data-edit-fg="${i}">✏️</button>
+          <button type="button" class="btn btn-xs btn-danger" data-del-fg="${i}">🗑️</button>
+        </div>
       </div>
       <p style="margin:0;font-size:0.89rem;color:var(--text-muted);">${escapeHtml(fg.items)}</p>
     </article>
   `).join("");
+  $("foodGroupsGrid").querySelectorAll("[data-move-fg]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const [iStr, dStr] = b.dataset.moveFg.split(":");
+      const i = Number(iStr), t = i + Number(dStr), arr = state.data.nutrition.foodGroups;
+      if (t < 0 || t >= arr.length) return;
+      [arr[i], arr[t]] = [arr[t], arr[i]];
+      saveData(); renderNutrition();
+    });
+  });
   $("foodGroupsGrid").querySelectorAll("[data-edit-fg]").forEach((b) => {
     b.onclick = () => {
       const fg = state.data.nutrition.foodGroups[Number(b.dataset.editFg)];
@@ -2074,6 +2500,14 @@ function renderNutrition() {
         onSave: (v) => { fg.name = v.name.trim(); fg.items = v.items.trim(); saveData("✅ עודכן"); renderNutrition(); }
       });
     };
+  });
+  $("foodGroupsGrid").querySelectorAll("[data-del-fg]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const i = Number(b.dataset.delFg);
+      const [rem] = state.data.nutrition.foodGroups.splice(i, 1);
+      if (rem) moveToTrash("foodGroup", `קבוצת מזון: ${rem.name}`, rem);
+      saveData("🗑️ הועבר לסל המחזור"); renderNutrition();
+    });
   });
 
   const sups = state.data.nutrition.supplements || [];
@@ -2336,13 +2770,36 @@ function renderJournalAndHealth() {
     <div class="check-row" style="flex-direction:column;gap:4px;">
       <div style="display:flex;justify-content:space-between;width:100%;align-items:center;">
         <span class="tag-pill">${escapeHtml(e.date)}</span>
-        <button type="button" class="btn btn-xs btn-danger" data-del-journal="${escapeHtml(e.id)}">✕</button>
+        <div style="display:flex;gap:5px;">
+          <button type="button" class="btn btn-xs" data-edit-journal="${escapeHtml(e.id)}">✏️</button>
+          <button type="button" class="btn btn-xs btn-danger" data-del-journal="${escapeHtml(e.id)}">✕</button>
+        </div>
       </div>
       ${e.gratitude ? `<div style="font-size:0.89rem;"><strong>🙏 תודה וטוב:</strong> ${escapeHtml(e.gratitude)}</div>` : ""}
       ${e.feelings ? `<div style="font-size:0.86rem;color:var(--text-muted);"><strong>💭 רגשות:</strong> ${escapeHtml(e.feelings)}</div>` : ""}
       ${e.tomorrow ? `<div style="font-size:0.86rem;color:var(--accent);"><strong>🗓️ מחר:</strong> ${escapeHtml(e.tomorrow)}</div>` : ""}
     </div>
   `).join("") : `<p style="font-size:0.86rem;color:var(--text-muted);text-align:center;">עדיין אין רשומות — התחל בקטן עם דבר אחד טוב היום 🌿</p>`;
+
+  jList.querySelectorAll("[data-edit-journal]").forEach((b) => {
+    b.onclick = () => {
+      const entry = entries.find((x) => x.id === b.dataset.editJournal);
+      if (!entry) return;
+      openEditorModal({
+        title: "✏️ עריכת רשומת יומן",
+        fields: [
+          { name: "date", label: "תאריך", type: "date", value: entry.date || todayIso() },
+          { name: "gratitude", label: "הכרת תודה / דברים טובים", type: "textarea", rows: 2, value: entry.gratitude || "" },
+          { name: "feelings", label: "מחשבות ורגשות", type: "textarea", rows: 2, value: entry.feelings || "" },
+          { name: "tomorrow", label: "תכנון למחר", value: entry.tomorrow || "" }
+        ],
+        onSave: (v) => {
+          Object.assign(entry, { date: v.date || entry.date, gratitude: v.gratitude.trim(), feelings: v.feelings.trim(), tomorrow: v.tomorrow.trim() });
+          saveData("✅ רשומת היומן עודכנה"); renderJournalAndHealth();
+        }
+      });
+    };
+  });
 
   jList.querySelectorAll("[data-del-journal]").forEach((b) => {
     b.onclick = () => requireAuthForEdit(() => {
@@ -2366,9 +2823,32 @@ function renderJournalAndHealth() {
         </div>
         ${p.notes ? `<div style="font-size:0.86rem;color:var(--text-muted);">${escapeHtml(p.notes)}</div>` : ""}
       </div>
-      <button type="button" class="btn btn-xs btn-danger" data-del-pain="${escapeHtml(p.id)}">✕</button>
+      <div style="display:flex;gap:5px;flex-shrink:0;">
+        <button type="button" class="btn btn-xs" data-edit-pain="${escapeHtml(p.id)}">✏️</button>
+        <button type="button" class="btn btn-xs btn-danger" data-del-pain="${escapeHtml(p.id)}">✕</button>
+      </div>
     </div>
   `).join("") : `<p style="font-size:0.86rem;color:var(--text-muted);text-align:center;">אין תיעוד כאבים — שימשיך ככה 💪</p>`;
+
+  pList.querySelectorAll("[data-edit-pain]").forEach((b) => {
+    b.onclick = () => {
+      const p = pains.find((x) => x.id === b.dataset.editPain);
+      if (!p) return;
+      openEditorModal({
+        title: "✏️ עריכת תיעוד כאב",
+        fields: [
+          { name: "date", label: "תאריך", type: "date", value: p.date || todayIso() },
+          { name: "area", label: "אזור בגוף", value: p.area || "", required: true },
+          { name: "level", label: "עוצמה (1–10)", type: "number", value: p.level || 4 },
+          { name: "notes", label: "הערות לרופא", type: "textarea", rows: 2, value: p.notes || "" }
+        ],
+        onSave: (v) => {
+          Object.assign(p, { date: v.date || p.date, area: v.area.trim(), level: Math.max(1, Math.min(10, Number(v.level) || 4)), notes: v.notes.trim() });
+          saveData("✅ תיעוד הכאב עודכן"); renderJournalAndHealth();
+        }
+      });
+    };
+  });
 
   pList.querySelectorAll("[data-del-pain]").forEach((b) => {
     b.onclick = () => requireAuthForEdit(() => {
@@ -2538,19 +3018,642 @@ function runGlobalSearch(rawQuery) {
 }
 
 function renderAuditModal() {
-  const list = state.data.scientificAudit || [];
+  state.data.scientificAudit = state.data.scientificAudit || [];
+  const list = state.data.scientificAudit;
+  const allowManage = state.isAdmin || state.editMode;
+
   $("auditModalBody").innerHTML = `
-    <p style="margin-top:0;font-size:0.9rem;color:var(--text-muted);">
-      כל המידע עבר סינון כפילויות, הסרת שעות קשיחות ובדיקה מול הנחיות מדעיות ובטיחותיות עדכניות (ADA, AAO, ACSM, ISSN, McGill ובטיחות חשמל/רכב):
-    </p>
-    ${list.map((a) => `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <p style="margin:0;font-size:0.9rem;color:var(--text-muted);flex:1;min-width:200px;">
+        כל המידע עבר סינון כפילויות, הסרת שעות קשיחות ובדיקה מול הנחיות מדעיות ובטיחותיות עדכניות (ADA, AAO, ACSM, ISSN, McGill ובטיחות חשמל/רכב):
+      </p>
+      ${allowManage ? `<button type="button" id="auditAddNewBtn" class="btn btn-xs btn-primary">+ הוסף סעיף תיקון</button>` : ""}
+    </div>
+    ${list.map((a, i) => `
       <div class="audit-item">
-        <h4>✓ ${escapeHtml(a.topic)}</h4>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+          <h4 style="margin:0 0 6px;">✓ ${escapeHtml(a.topic)}</h4>
+          ${allowManage ? `
+            <div style="display:flex;gap:4px;flex-shrink:0;">
+              <button type="button" class="btn btn-xs" data-audit-move="${i}:-1">↑</button>
+              <button type="button" class="btn btn-xs" data-audit-move="${i}:1">↓</button>
+              <button type="button" class="btn btn-xs" data-audit-edit="${i}">✏️</button>
+              <button type="button" class="btn btn-xs btn-danger" data-audit-del="${i}">🗑️</button>
+            </div>
+          ` : ""}
+        </div>
         <div class="audit-before"><strong>במקור:</strong> ${escapeHtml(a.before)}</div>
         <div class="audit-after"><strong>תוקן ושודרג:</strong> ${escapeHtml(a.after)}</div>
       </div>
     `).join("")}
   `;
+
+  if (!allowManage) return;
+  $("auditAddNewBtn").onclick = () => openEditorModal({
+    title: "➕ הוספת סעיף תיקון ושדרוג",
+    fields: [
+      { name: "topic", label: "נושא", required: true },
+      { name: "before", label: "מה היה במקור", type: "textarea", rows: 2, required: true },
+      { name: "after", label: "מה תוקן ושודרג", type: "textarea", rows: 3, required: true }
+    ],
+    onSave: (v) => {
+      state.data.scientificAudit.unshift({ topic: v.topic.trim(), before: v.before.trim(), after: v.after.trim() });
+      saveData("✅ סעיף תיקון נוסף");
+      renderAuditModal();
+    }
+  });
+  $("auditModalBody").querySelectorAll("[data-audit-move]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const [iStr, dStr] = b.dataset.auditMove.split(":");
+      const i = Number(iStr), t = i + Number(dStr);
+      if (t < 0 || t >= list.length) return;
+      [list[i], list[t]] = [list[t], list[i]];
+      saveData(); renderAuditModal();
+    });
+  });
+  $("auditModalBody").querySelectorAll("[data-audit-edit]").forEach((b) => {
+    b.onclick = () => {
+      const item = list[Number(b.dataset.auditEdit)];
+      if (!item) return;
+      openEditorModal({
+        title: "✏️ עריכת סעיף תיקון",
+        fields: [
+          { name: "topic", label: "נושא", value: item.topic, required: true },
+          { name: "before", label: "במקור", type: "textarea", rows: 2, value: item.before, required: true },
+          { name: "after", label: "תוקן ושודרג", type: "textarea", rows: 3, value: item.after, required: true }
+        ],
+        onSave: (v) => {
+          Object.assign(item, { topic: v.topic.trim(), before: v.before.trim(), after: v.after.trim() });
+          saveData("✅ עודכן"); renderAuditModal();
+        }
+      });
+    };
+  });
+  $("auditModalBody").querySelectorAll("[data-audit-del]").forEach((b) => {
+    b.onclick = () => requireAuthForEdit(() => {
+      const [rem] = list.splice(Number(b.dataset.auditDel), 1);
+      if (rem) moveToTrash("auditItem", `מה תוקן: ${rem.topic}`, rem);
+      saveData("🗑️ הועבר לסל המחזור"); renderAuditModal();
+    });
+  });
+}
+
+// =========================================================================
+// Full Site CMS Studio (עריכת ממש הכל באתר מתוך הדפדפן)
+// =========================================================================
+let activeStudioTab = "identity";
+let lastJsonRollbackSnapshot = null;
+
+function openSiteStudio(tabName = activeStudioTab) {
+  if (!requireAuthForEdit(() => {})) return;
+  activeStudioTab = tabName || "identity";
+  updateStudioHeaderScope();
+  renderSiteStudioTab(activeStudioTab);
+  openModal("siteStudioModal");
+}
+
+function updateStudioHeaderScope() {
+  const hint = $("studioScopeHint");
+  const quickGlobal = $("studioQuickGlobalBtn");
+  if (!hint) return;
+  if (state.editScope.type === "global") {
+    hint.textContent = "🌐 עורך כעת: האתר הכללי לכולם (כל מבקר וכל משתמש חדש יראה שינויים אלו)";
+    if (quickGlobal) quickGlobal.hidden = true;
+  } else if (state.editScope.type === "other") {
+    hint.textContent = `👥 עורך כעת עבור המשתמש: ${state.editScope.label}`;
+    if (quickGlobal) quickGlobal.hidden = !state.isAdmin;
+  } else {
+    hint.textContent = "👤 עורך כעת: המרחב האישי שלך";
+    if (quickGlobal) quickGlobal.hidden = !state.isAdmin;
+  }
+}
+
+function renderSiteStudioTab(tab) {
+  activeStudioTab = tab;
+  const cms = ensureCms();
+  const m = state.data.meta;
+  const body = $("siteStudioBody");
+  if (!body) return;
+
+  document.querySelectorAll("#studioTabsBar [data-studio-tab]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.studioTab === tab);
+  });
+
+  if (tab === "identity") {
+    body.innerHTML = `
+      <div class="studio-card">
+        <h4>🏷️ זהות, כותרות וקישורי האתר</h4>
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
+          <img id="stLogoPreview" src="${escapeHtml(cms.brandIcon || "./icon.svg")}" alt="לוגו" class="studio-logo-preview">
+          <div style="flex:1;min-width:200px;">
+            <label style="display:block;font-size:0.8rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">לוגו ואייקון האתר (קובץ או קישור)</label>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <input type="text" id="stBrandIconUrl" class="input-field" dir="ltr" style="flex:1;min-width:140px;" value="${escapeHtml(cms.brandIcon || "./icon.svg")}">
+              <button type="button" id="stUploadLogoBtn" class="btn btn-xs btn-soft">📷 העלה תמונה</button>
+              <button type="button" id="stResetLogoBtn" class="btn btn-xs">↩️ ברירת מחדל</button>
+            </div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>שם האתר</label><input id="stBrandName" class="input-field" value="${escapeHtml(m.brandName || "")}"></div>
+          <div class="form-group"><label>תת-כותרת</label><input id="stSubtitle" class="input-field" value="${escapeHtml(m.subtitle || "")}"></div>
+        </div>
+        <div class="form-group"><label>מוטו אישי</label><textarea id="stMotto" rows="2" class="input-field">${escapeHtml(m.motto || "")}</textarea></div>
+        <div class="form-group"><label>טקסט רמז בשורת החיפוש</label><input id="stSearchPh" class="input-field" value="${escapeHtml(cms.searchPlaceholder || "")}"></div>
+        <div class="form-row">
+          <div class="form-group"><label>יעד כוסות מים ביום</label><input id="stWaterCups" type="number" min="4" max="24" class="input-field" value="${Number(m.waterGoalCups || 10)}"></div>
+          <div class="form-group"><label>נפח כוס מים (מ״ל)</label><input id="stCupMl" type="number" min="100" max="600" class="input-field" value="${Number(m.cupMl || 250)}"></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>קישור תיקיית תרגילים</label><input id="stDriveEx" class="input-field" dir="ltr" value="${escapeHtml(m.driveExercisesUrl || "")}"></div>
+          <div class="form-group"><label>קישור תיקיית מוטיבציה</label><input id="stDriveMot" class="input-field" dir="ltr" value="${escapeHtml(m.driveMotivationUrl || "")}"></div>
+        </div>
+      </div>
+
+      <div class="studio-card">
+        <h4>📢 פס הודעה עליון באתר (אופציונלי)</h4>
+        <div class="form-row">
+          <label class="studio-check-label"><input type="checkbox" id="stAnnEnabled" ${cms.announcement?.enabled ? "checked" : ""}> הצג פס הודעה בראש האתר</label>
+          <select id="stAnnTone" class="input-field">
+            <option value="info" ${cms.announcement?.tone === "info" ? "selected" : ""}>🌿 רגוע (ירוק/טורקיז)</option>
+            <option value="warm" ${cms.announcement?.tone === "warm" ? "selected" : ""}>✨ מודגש (זהב חם)</option>
+            <option value="danger" ${cms.announcement?.tone === "danger" ? "selected" : ""}>⚠️ התראה (אדום עדין)</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin-top:8px;margin-bottom:0;">
+          <label>תוכן ההודעה</label>
+          <input id="stAnnText" class="input-field" placeholder="למשל: גרסה חדשה זמינה באתר! נוספו תרגילים חדשים..." value="${escapeHtml(cms.announcement?.text || "")}">
+        </div>
+      </div>
+
+      <button type="button" id="stSaveIdentityBtn" class="btn btn-primary" style="width:100%;">💾 שמור זהות, לוגו והודעה</button>
+    `;
+
+    $("stUploadLogoBtn").onclick = () => $("brandIconUploadInput").click();
+    $("stResetLogoBtn").onclick = () => {
+      $("stBrandIconUrl").value = "./icon.svg";
+      $("stLogoPreview").src = "./icon.svg";
+    };
+    $("stSaveIdentityBtn").onclick = () => {
+      m.brandName = $("stBrandName").value.trim() || "MH-LIFEWISE";
+      m.subtitle = $("stSubtitle").value.trim();
+      m.motto = $("stMotto").value.trim();
+      m.waterGoalCups = Math.max(4, Math.min(24, Number($("stWaterCups").value) || 10));
+      m.cupMl = Math.max(100, Math.min(600, Number($("stCupMl").value) || 250));
+      m.driveExercisesUrl = $("stDriveEx").value.trim();
+      m.driveMotivationUrl = $("stDriveMot").value.trim();
+      cms.brandIcon = $("stBrandIconUrl").value.trim() || "./icon.svg";
+      cms.searchPlaceholder = $("stSearchPh").value.trim();
+      cms.announcement = {
+        enabled: $("stAnnEnabled").checked,
+        tone: $("stAnnTone").value || "info",
+        text: $("stAnnText").value.trim()
+      };
+      saveData("✅ פרטי האתר והלוגו נשמרו!");
+      renderAll();
+    };
+    return;
+  }
+
+  if (tab === "banners") {
+    const keys = ["today", "guides", "fitness", "nutrition", "home", "journal"];
+    const secLabels = {
+      todayPhases: "כותרת מדור: זרימת היום (היום שלי)",
+      nutritionRecipes: "כותרת מדור: מתכונים (תזונה)",
+      nutritionFoods: "כותרת מדור: מאגר מזונות (תזונה)",
+      nutritionSupps: "כותרת מדור: תוספי תזונה (תזונה)",
+      homeMaint: "כותרת מדור: לוח תחזוקה (בית/רכב)",
+      homeChecklists: "כותרת מדור: צ׳ק-ליסטים (בית/רכב)",
+      journalCheckups: "כותרת מדור: ביקורות רפואיות (יומן)"
+    };
+    body.innerHTML = `
+      <div class="studio-card">
+        <h4>🖼️ באנרים ראשיים (טקסט ותמונה בכל עמוד)</h4>
+        ${keys.map((k) => {
+          const bt = cms.bannersText?.[k] || {};
+          const imgVal = m.banners?.[k] || DEFAULT_LIFE_DATA.meta.banners[k] || "";
+          return `
+            <div class="studio-item-row" style="flex-direction:column;align-items:stretch;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <strong>${escapeHtml((cms.tabs?.[k]?.icon || "") + " " + (cms.tabs?.[k]?.label || k))}</strong>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="btn btn-xs btn-soft" data-st-upload-banner="${k}">📷 העלה תמונה</button>
+                  <button type="button" class="btn btn-xs" data-st-reset-banner="${k}">↩️ תמונת ברירת מחדל</button>
+                </div>
+              </div>
+              <div class="form-row">
+                <input class="input-field" data-st-b-eye="${k}" placeholder="${k === "today" ? "שורת על (ריק = תאריך אוטומטי)" : "שורת על קטנה"}" value="${escapeHtml(bt.eyebrow || "")}">
+                <input class="input-field" data-st-b-title="${k}" placeholder="${k === "today" ? "כותרת (ריק = ברכה אוטומטית)" : "כותרת ראשית"}" value="${escapeHtml(bt.title || "")}">
+              </div>
+              <textarea rows="2" class="input-field" data-st-b-desc="${k}" placeholder="${k === "today" ? "תיאור (ריק = מוטו האתר)" : "תיאור הבאנר"}">${escapeHtml(bt.desc || "")}</textarea>
+              <input class="input-field" dir="ltr" data-st-b-img="${k}" placeholder="קישור לתמונה או Base64" value="${escapeHtml(imgVal)}">
+            </div>
+          `;
+        }).join("")}
+      </div>
+
+      <div class="studio-card">
+        <h4>📝 כותרות מדורים באתר</h4>
+        ${Object.entries(secLabels).map(([sk, lbl]) => `
+          <div class="form-group">
+            <label>${escapeHtml(lbl)}</label>
+            <input class="input-field" data-st-sec="${sk}" value="${escapeHtml(cms.sectionTitles?.[sk] || "")}">
+          </div>
+        `).join("")}
+      </div>
+
+      <button type="button" id="stSaveBannersBtn" class="btn btn-primary" style="width:100%;">💾 שמור את כל הבאנרים והכותרות</button>
+    `;
+
+    body.querySelectorAll("[data-st-upload-banner]").forEach((btn) => {
+      btn.onclick = () => {
+        state.pendingBannerKey = btn.dataset.stUploadBanner;
+        $("bannerImageUploadInput").click();
+      };
+    });
+    body.querySelectorAll("[data-st-reset-banner]").forEach((btn) => {
+      btn.onclick = () => {
+        const k = btn.dataset.stResetBanner;
+        const defImg = DEFAULT_LIFE_DATA.meta.banners[k] || "./calm-hero.svg";
+        const inp = body.querySelector(`[data-st-b-img="${k}"]`);
+        if (inp) inp.value = defImg;
+      };
+    });
+    $("stSaveBannersBtn").onclick = () => {
+      keys.forEach((k) => {
+        cms.bannersText[k] = {
+          eyebrow: (body.querySelector(`[data-st-b-eye="${k}"]`)?.value || "").trim(),
+          title: (body.querySelector(`[data-st-b-title="${k}"]`)?.value || "").trim(),
+          desc: (body.querySelector(`[data-st-b-desc="${k}"]`)?.value || "").trim()
+        };
+        const imgU = (body.querySelector(`[data-st-b-img="${k}"]`)?.value || "").trim();
+        if (imgU) m.banners[k] = imgU;
+      });
+      Object.keys(secLabels).forEach((sk) => {
+        const val = (body.querySelector(`[data-st-sec="${sk}"]`)?.value || "").trim();
+        if (val) cms.sectionTitles[sk] = val;
+      });
+      saveData("✅ הבאנרים וכותרות המדורים נשמרו!");
+      renderAll();
+    };
+    return;
+  }
+
+  if (tab === "nav") {
+    const tabKeys = ["today", "guides", "fitness", "nutrition", "home", "journal"];
+    const w = cms.widgets || {};
+    body.innerHTML = `
+      <div class="studio-card">
+        <h4>🧭 לשוניות ניווט (אייקון, שם והצגה/הסתרה)</h4>
+        ${tabKeys.map((k) => {
+          const t = cms.tabs?.[k] || {};
+          return `
+            <div class="studio-item-row">
+              <label style="display:flex;align-items:center;gap:6px;font-weight:800;font-size:0.83rem;">
+                <input type="checkbox" data-st-t-vis="${k}" ${t.visible !== false ? "checked" : ""}> הצג
+              </label>
+              <input class="input-field" style="width:62px;text-align:center;" data-st-t-icon="${k}" value="${escapeHtml(t.icon || "")}" title="אייקון">
+              <input class="input-field" style="flex:1;min-width:130px;" data-st-t-lbl="${k}" value="${escapeHtml(t.label || "")}" placeholder="שם במחשב">
+              <input class="input-field" style="width:110px;" data-st-t-mob="${k}" value="${escapeHtml(t.mobileLabel || "")}" placeholder="שם בטלפון">
+            </div>
+          `;
+        }).join("")}
+      </div>
+
+      <div class="studio-card">
+        <h4>👁️ הצגה והסתרה של כלים ורכיבים</h4>
+        <div class="studio-check-grid">
+          <label class="studio-check-label"><input type="checkbox" id="stWSearch" ${w.showSearch !== false ? "checked" : ""}> 🔍 שורת חיפוש גלובלית</label>
+          <label class="studio-check-label"><input type="checkbox" id="stWWater" ${w.showWater !== false ? "checked" : ""}> 💧 ווידג׳ט שתיית מים</label>
+          <label class="studio-check-label"><input type="checkbox" id="stWBreath" ${w.showBreath !== false ? "checked" : ""}> 🌬️ מנחה נשימה רגוע</label>
+          <label class="studio-check-label"><input type="checkbox" id="stWTimer" ${w.showTimer !== false ? "checked" : ""}> ⏱️ טיימר מיקוד ומנוחה</label>
+          <label class="studio-check-label"><input type="checkbox" id="stWAiCal" ${w.showAiCalories !== false ? "checked" : ""}> 🔥 מעקב קלוריות AI</label>
+          <label class="studio-check-label"><input type="checkbox" id="stWAiPlan" ${w.showAiMealPlans !== false ? "checked" : ""}> 🤖 מחולל תפריטים AI</label>
+          <label class="studio-check-label"><input type="checkbox" id="stWAudit" ${w.showAuditBtn !== false ? "checked" : ""}> 🔬 כפתור "מה תוקן?"</label>
+        </div>
+      </div>
+
+      <div class="studio-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h4 style="margin:0;">🌬️ מצבי נשימה מובנים</h4>
+          <button type="button" id="stAddBreathBtn" class="btn btn-xs btn-soft">+ מצב נשימה</button>
+        </div>
+        ${(cms.breathModes || []).map((bm, i) => `
+          <div class="studio-item-row">
+            <span><strong>${escapeHtml(bm.label)}</strong> (${escapeHtml(bm.pattern)})</span>
+            <div style="display:flex;gap:5px;">
+              <button type="button" class="btn btn-xs" data-st-edit-bm="${i}">✏️</button>
+              <button type="button" class="btn btn-xs btn-danger" data-st-del-bm="${i}">✕</button>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+
+      <div class="studio-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h4 style="margin:0;">⏱️ כפתורי קיצור לטיימר</h4>
+          <button type="button" id="stAddTimerBtn" class="btn btn-xs btn-soft">+ קיצור טיימר</button>
+        </div>
+        ${(cms.timerPresets || []).map((tp, i) => `
+          <div class="studio-item-row">
+            <span><strong>${escapeHtml(tp.label)}</strong> — ${escapeHtml(tp.name)} (${Number(tp.sec)} ש׳)</span>
+            <div style="display:flex;gap:5px;">
+              <button type="button" class="btn btn-xs" data-st-edit-tp="${i}">✏️</button>
+              <button type="button" class="btn btn-xs btn-danger" data-st-del-tp="${i}">✕</button>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+
+      <button type="button" id="stSaveNavBtn" class="btn btn-primary" style="width:100%;">💾 שמור לשוניות והגדרות כלים</button>
+    `;
+
+    $("stSaveNavBtn").onclick = () => {
+      let anyVis = false;
+      tabKeys.forEach((k) => {
+        const vis = Boolean(body.querySelector(`[data-st-t-vis="${k}"]`)?.checked);
+        if (vis) anyVis = true;
+        cms.tabs[k] = {
+          visible: vis,
+          icon: (body.querySelector(`[data-st-t-icon="${k}"]`)?.value || "").trim() || "•",
+          label: (body.querySelector(`[data-st-t-lbl="${k}"]`)?.value || "").trim() || k,
+          mobileLabel: (body.querySelector(`[data-st-t-mob="${k}"]`)?.value || "").trim() || k
+        };
+      });
+      if (!anyVis) { cms.tabs.today.visible = true; showToast("חייבת להישאר לפחות לשונית אחת גלויה"); }
+      cms.widgets = {
+        showSearch: $("stWSearch").checked,
+        showWater: $("stWWater").checked,
+        showBreath: $("stWBreath").checked,
+        showTimer: $("stWTimer").checked,
+        showAiCalories: $("stWAiCal").checked,
+        showAiMealPlans: $("stWAiPlan").checked,
+        showAuditBtn: $("stWAudit").checked
+      };
+      saveData("✅ הלשוניות והכלים עודכנו!");
+      renderAll();
+    };
+
+    const editBreath = (idx = null) => {
+      const ex = idx !== null ? cms.breathModes[idx] : null;
+      openEditorModal({
+        title: ex ? "✏️ עריכת מצב נשימה" : "➕ מצב נשימה חדש",
+        fields: [
+          { name: "label", label: "שם המצב", value: ex?.label || "", placeholder: "למשל: רגיעה 4-4-6", required: true },
+          { name: "pattern", label: "קצב (שאיפה-עצירה-נשיפה בשניות)", dir: "ltr", value: ex?.pattern || "4-4-6", required: true }
+        ],
+        onSave: (v) => {
+          const pat = /^\d+-\d+-\d+$/.test(v.pattern.trim()) ? v.pattern.trim() : "4-4-6";
+          if (ex) Object.assign(ex, { label: v.label.trim(), pattern: pat });
+          else cms.breathModes.push({ id: uid("bm"), label: v.label.trim(), pattern: pat });
+          saveData("✅ מצבי הנשימה עודכנו");
+          applyCmsToDom();
+          renderSiteStudioTab("nav");
+        }
+      });
+    };
+    $("stAddBreathBtn").onclick = () => editBreath(null);
+    body.querySelectorAll("[data-st-edit-bm]").forEach((b) => { b.onclick = () => editBreath(Number(b.dataset.stEditBm)); });
+    body.querySelectorAll("[data-st-del-bm]").forEach((b) => {
+      b.onclick = () => {
+        if (cms.breathModes.length <= 1) return showToast("חייב להישאר לפחות מצב נשימה אחד", true);
+        cms.breathModes.splice(Number(b.dataset.stDelBm), 1);
+        saveData("הוסר"); applyCmsToDom(); renderSiteStudioTab("nav");
+      };
+    });
+
+    const editTimer = (idx = null) => {
+      const ex = idx !== null ? cms.timerPresets[idx] : null;
+      openEditorModal({
+        title: ex ? "✏️ עריכת קיצור טיימר" : "➕ קיצור טיימר חדש",
+        fields: [
+          { name: "label", label: "כיתוב על הכפתור", value: ex?.label || "", placeholder: "למשל: 10 דק׳", required: true },
+          { name: "name", label: "תיאור מלא בתגית", value: ex?.name || "", placeholder: "למשל: הפסקה קצרה 10 דק׳", required: true },
+          { name: "sec", label: "משך זמן בשניות", type: "number", value: ex?.sec || 300, required: true }
+        ],
+        onSave: (v) => {
+          const item = { id: ex?.id || uid("tp"), label: v.label.trim(), name: v.name.trim(), sec: Math.max(5, Number(v.sec) || 60) };
+          if (ex) Object.assign(ex, item);
+          else cms.timerPresets.push(item);
+          saveData("✅ קיצורי הטיימר עודכנו");
+          applyCmsToDom();
+          renderSiteStudioTab("nav");
+        }
+      });
+    };
+    $("stAddTimerBtn").onclick = () => editTimer(null);
+    body.querySelectorAll("[data-st-edit-tp]").forEach((b) => { b.onclick = () => editTimer(Number(b.dataset.stEditTp)); });
+    body.querySelectorAll("[data-st-del-tp]").forEach((b) => {
+      b.onclick = () => {
+        cms.timerPresets.splice(Number(b.dataset.stDelTp), 1);
+        saveData("הוסר"); applyCmsToDom(); renderSiteStudioTab("nav");
+      };
+    });
+    return;
+  }
+
+  if (tab === "theme") {
+    const th = cms.theme || {};
+    body.innerHTML = `
+      <div class="studio-card">
+        <h4>🎨 צבעים, עיגול פינות וגודל גופן</h4>
+        <div class="studio-color-grid" style="margin-bottom:12px;">
+          <label class="studio-color-box"><span>צבע ראשי (מצב כהה)</span><input type="color" id="stAccDark" value="${escapeHtml(th.accentDark || "#6ec4a8")}"></label>
+          <label class="studio-color-box"><span>צבע ראשי (מצב בהיר)</span><input type="color" id="stAccLight" value="${escapeHtml(th.accentLight || "#2f7d66")}"></label>
+          <label class="studio-color-box"><span>צבע הדגשה חם (כהה)</span><input type="color" id="stWarmDark" value="${escapeHtml(th.warmDark || "#dfbe8f")}"></label>
+          <label class="studio-color-box"><span>צבע הדגשה חם (בהיר)</span><input type="color" id="stWarmLight" value="${escapeHtml(th.warmLight || "#b58443")}"></label>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>עיגול פינות כרטיסים: <strong id="stRadVal">${Number(th.radius || 18)}px</strong></label>
+            <input type="range" id="stRadius" min="8" max="28" value="${Number(th.radius || 18)}" style="width:100%;accent-color:var(--accent);">
+          </div>
+          <div class="form-group">
+            <label>גודל טקסט כללי: <strong id="stFontVal">${Number(th.fontScale || 100)}%</strong></label>
+            <input type="range" id="stFontScale" min="85" max="120" value="${Number(th.fontScale || 100)}" style="width:100%;accent-color:var(--accent);">
+          </div>
+        </div>
+      </div>
+
+      <div class="studio-card">
+        <h4>💻 CSS מותאם אישית (לשליטה מלאה ב-100% בעיצוב האתר)</h4>
+        <textarea id="stCustomCss" rows="6" class="input-field studio-json-area" style="min-height:140px;" placeholder="/* למשל: .card { border-width: 2px; } */">${escapeHtml(th.customCss || "")}</textarea>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" id="stSaveThemeBtn" class="btn btn-primary" style="flex:1;">💾 שמור והחל עיצוב</button>
+        <button type="button" id="stResetThemeBtn" class="btn btn-danger">↩️ אפס עיצוב</button>
+      </div>
+    `;
+
+    const previewLive = () => {
+      $("stRadVal").textContent = `${$("stRadius").value}px`;
+      $("stFontVal").textContent = `${$("stFontScale").value}%`;
+      applyCmsTheme({
+        accentDark: $("stAccDark").value,
+        accentLight: $("stAccLight").value,
+        warmDark: $("stWarmDark").value,
+        warmLight: $("stWarmLight").value,
+        radius: Number($("stRadius").value),
+        fontScale: Number($("stFontScale").value),
+        customCss: $("stCustomCss").value
+      });
+    };
+    ["stAccDark", "stAccLight", "stWarmDark", "stWarmLight", "stRadius", "stFontScale", "stCustomCss"].forEach((id) => {
+      $(id).addEventListener("input", previewLive);
+    });
+    $("stSaveThemeBtn").onclick = () => {
+      cms.theme = {
+        accentDark: $("stAccDark").value,
+        accentLight: $("stAccLight").value,
+        warmDark: $("stWarmDark").value,
+        warmLight: $("stWarmLight").value,
+        radius: Number($("stRadius").value) || 18,
+        fontScale: Number($("stFontScale").value) || 100,
+        customCss: $("stCustomCss").value
+      };
+      saveData("🎨 העיצוב נשמר!");
+      applyCmsToDom();
+    };
+    $("stResetThemeBtn").onclick = () => {
+      cms.theme = deepClone(DEFAULT_LIFE_DATA.cms.theme);
+      saveData("↩️ העיצוב אופס לברירת המחדל");
+      applyCmsToDom();
+      renderSiteStudioTab("theme");
+    };
+    return;
+  }
+
+  if (tab === "legal") {
+    const lg = cms.legal || {};
+    body.innerHTML = `
+      <div class="studio-card">
+        <h4>⚖️ פוטר תחתון וחלון זכויות יוצרים</h4>
+        <div class="form-group">
+          <label>טקסט פוטר תחתון (השתמש ב-{year} לשנה אוטומטית)</label>
+          <input id="stFooterText" class="input-field" value="${escapeHtml(lg.footerText || "")}">
+        </div>
+        <div class="form-group">
+          <label>טקסט כפתור תנאי שימוש בפוטר</label>
+          <input id="stFooterLink" class="input-field" value="${escapeHtml(lg.footerLinkLabel || "")}">
+        </div>
+        <div class="form-group">
+          <label>כותרת חלון זכויות היוצרים</label>
+          <input id="stLegalTitle" class="input-field" value="${escapeHtml(lg.modalTitle || "")}">
+        </div>
+        <div class="form-group">
+          <label>שורת כותרת זכויות מודגשת</label>
+          <input id="stCopyTitle" class="input-field" value="${escapeHtml(lg.copyrightTitle || "")}">
+        </div>
+        <div class="form-group">
+          <label>טקסט זכויות יוצרים</label>
+          <textarea id="stCopyBody" rows="3" class="input-field">${escapeHtml(lg.copyrightBody || "")}</textarea>
+        </div>
+        <div class="form-group">
+          <label>הבהרת אחריות</label>
+          <textarea id="stDiscBody" rows="3" class="input-field">${escapeHtml(lg.disclaimerBody || "")}</textarea>
+        </div>
+        <label class="studio-check-label">
+          <input type="checkbox" id="stShowPopup" ${lg.showPopupToGuests !== false ? "checked" : ""}>
+          הצג חלון אישור זכויות יוצרים בכניסה ראשונה למבקרים חדשים
+        </label>
+      </div>
+
+      <div class="studio-card">
+        <h4>🎯 טקסטים חופשיים שנערכו בלחיצה</h4>
+        <p style="margin:0 0 8px;font-size:0.82rem;color:var(--text-muted);">
+          נשמרו כרגע <strong>${Object.keys(cms.textOverrides || {}).length}</strong> שינויי טקסט מותאמים.
+        </p>
+        <button type="button" id="stClearTextOverridesBtn" class="btn btn-xs btn-danger">↩️ אפס את כל שינויי הטקסט החופשי</button>
+      </div>
+
+      <button type="button" id="stSaveLegalBtn" class="btn btn-primary" style="width:100%;">💾 שמור פוטר וזכויות יוצרים</button>
+    `;
+
+    $("stClearTextOverridesBtn").onclick = () => {
+      cms.textOverrides = {};
+      saveData("↩️ שינויי הטקסט החופשי אופסו");
+      applyCmsToDom();
+      renderSiteStudioTab("legal");
+    };
+    $("stSaveLegalBtn").onclick = () => {
+      cms.legal = {
+        footerText: $("stFooterText").value.trim(),
+        footerLinkLabel: $("stFooterLink").value.trim(),
+        modalTitle: $("stLegalTitle").value.trim(),
+        copyrightTitle: $("stCopyTitle").value.trim(),
+        copyrightBody: $("stCopyBody").value.trim(),
+        disclaimerBody: $("stDiscBody").value.trim(),
+        showPopupToGuests: $("stShowPopup").checked
+      };
+      saveData("⚖️ הגדרות הפוטר וזכויות היוצרים נשמרו!");
+      applyCmsToDom();
+    };
+    return;
+  }
+
+  if (tab === "json") {
+    body.innerHTML = `
+      <div class="studio-card">
+        <h4>🧬 עורך JSON מלא — שליטה ב-100% בכל נתוני האתר</h4>
+        <p style="margin:0 0 8px;font-size:0.83rem;color:var(--text-muted);">
+          כאן ניתן לערוך כל שדה, מערך, מדריך, אימון, תפריט או הגדרת CMS בבת אחת. לפני כל החלה נשמרת אוטומטית גרסת גיבוי לשחזור מיידי.
+        </p>
+        <textarea id="stRawJsonArea" class="input-field studio-json-area">${escapeHtml(JSON.stringify(state.data, null, 2))}</textarea>
+        <div id="stJsonStatus" style="font-size:0.82rem;margin-top:6px;font-weight:700;"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" id="stApplyJsonBtn" class="btn btn-primary" style="flex:1;">💾 החל JSON על כל האתר</button>
+        <button type="button" id="stFormatJsonBtn" class="btn btn-soft">✨ סדר פורמט</button>
+        <button type="button" id="stCopyJsonBtn" class="btn">📋 העתק</button>
+        <button type="button" id="stRollbackJsonBtn" class="btn btn-warm" ${lastJsonRollbackSnapshot ? "" : "hidden"}>↩️ שחזר גרסה קודמת</button>
+      </div>
+    `;
+
+    $("stFormatJsonBtn").onclick = () => {
+      try {
+        const parsed = JSON.parse($("stRawJsonArea").value);
+        $("stRawJsonArea").value = JSON.stringify(parsed, null, 2);
+        $("stJsonStatus").textContent = "✅ JSON תקין ומסודר";
+        $("stJsonStatus").style.color = "var(--accent)";
+      } catch (err) {
+        $("stJsonStatus").textContent = `❌ שגיאת תחביר JSON: ${err.message}`;
+        $("stJsonStatus").style.color = "var(--danger)";
+      }
+    };
+    $("stCopyJsonBtn").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText($("stRawJsonArea").value);
+        showToast("📋 הועתק ללוח");
+      } catch {
+        showToast("לא ניתן להעתיק אוטומטית", true);
+      }
+    };
+    $("stApplyJsonBtn").onclick = () => {
+      try {
+        const parsed = JSON.parse($("stRawJsonArea").value);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("המבנה חייב להיות אובייקט JSON תקין");
+        }
+        lastJsonRollbackSnapshot = deepClone(state.data);
+        state.data = mergeWithDefaults(parsed);
+        saveData("✅ כל נתוני האתר עודכנו מה-JSON!");
+        renderAll();
+        renderSiteStudioTab("json");
+      } catch (err) {
+        $("stJsonStatus").textContent = `❌ שגיאה: ${err.message}`;
+        $("stJsonStatus").style.color = "var(--danger)";
+      }
+    };
+    $("stRollbackJsonBtn").onclick = () => {
+      if (!lastJsonRollbackSnapshot) return;
+      state.data = deepClone(lastJsonRollbackSnapshot);
+      lastJsonRollbackSnapshot = null;
+      saveData("↩️ הגרסה הקודמת שוחזרה!");
+      renderAll();
+      renderSiteStudioTab("json");
+    };
+  }
 }
 
 function compressImage(file, maxW = 1100) {
@@ -3136,6 +4239,10 @@ function setEditMode(enabled) {
   }
   state.editMode = Boolean(enabled);
   document.body.classList.toggle("edit-mode", state.editMode);
+  if (!state.editMode) {
+    document.body.classList.remove("cms-text-edit-mode");
+    $("toggleClickTextEditBtn")?.classList.remove("btn-edit-active");
+  }
   $("liveEditBanner").hidden = !state.editMode;
   [$("toggleEditModeBtn"), $("mToggleEditBtn")].forEach((btn) => {
     if (!btn) return;
@@ -3198,31 +4305,67 @@ function bindEvents() {
   $("mToggleEditBtn").onclick = () => setEditMode(!state.editMode);
   $("exitEditModeBtn").onclick = () => setEditMode(false);
 
-  $("editSiteMetaBtn").onclick = () => {
-    const m = state.data.meta;
+  // Full Site CMS Studio & Click-to-Edit Text Controls
+  $("openSiteStudioBtn")?.addEventListener("click", () => openSiteStudio("identity"));
+  $("openSiteStudioAdminBtn")?.addEventListener("click", () => openSiteStudio("identity"));
+  $("editSiteMetaBtn").onclick = () => openSiteStudio("identity");
+
+  $("studioQuickGlobalBtn")?.addEventListener("click", async () => {
+    if (!state.isAdmin) return;
+    await switchEditScope({ type: "global", uid: null, label: "האתר הכללי" });
+    updateStudioHeaderScope();
+    renderSiteStudioTab(activeStudioTab);
+    showToast("🌐 עברת לעריכת האתר הכללי לכולם!");
+  });
+
+  document.querySelectorAll("#studioTabsBar [data-studio-tab]").forEach((b) => {
+    b.onclick = () => renderSiteStudioTab(b.dataset.studioTab);
+  });
+
+  $("toggleClickTextEditBtn")?.addEventListener("click", () => {
+    if (!state.editMode) setEditMode(true);
+    const active = document.body.classList.toggle("cms-text-edit-mode");
+    $("toggleClickTextEditBtn").classList.toggle("btn-edit-active", active);
+    showToast(active ? "🎯 מצב עריכת טקסט חופשי פעיל — לחץ על כל כותרת מסומנת לעריכה" : "מצב עריכת טקסט חופשי כובה");
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!state.editMode || !document.body.classList.contains("cms-text-edit-mode")) return;
+    const target = e.target.closest("[data-cms-text]");
+    if (!target || target.closest(".modal-backdrop")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const key = target.dataset.cmsText;
+    const curVal = ensureCms().textOverrides?.[key] ?? target.textContent.trim();
     openEditorModal({
-      title: "⚙️ עריכת פרטי האתר והקישורים",
+      title: "🎯 עריכת טקסט ישירה",
       fields: [
-        { name: "brandName", label: "שם האתר", value: m.brandName, required: true },
-        { name: "subtitle", label: "תת-כותרת", value: m.subtitle },
-        { name: "motto", label: "מוטו אישי מרגיע", type: "textarea", rows: 2, value: m.motto },
-        { name: "waterGoalCups", label: "יעד כוסות מים ביום (250 מ״ל לכוס)", type: "number", value: m.waterGoalCups || 10 },
-        { name: "driveExercisesUrl", label: "קישור לתיקיית התרגילים בדרייב", dir: "ltr", value: m.driveExercisesUrl || "" },
-        { name: "driveMotivationUrl", label: "קישור לתיקיית המוטיבציה בדרייב", dir: "ltr", value: m.driveMotivationUrl || "" }
+        { name: "text", label: "טקסט חדש (השאר ריק לאיפוס לברירת המחדל)", type: "textarea", rows: 2, value: curVal }
       ],
       onSave: (v) => {
-        Object.assign(m, {
-          brandName: v.brandName.trim(),
-          subtitle: v.subtitle.trim(),
-          motto: v.motto.trim(),
-          waterGoalCups: Math.max(4, Math.min(20, Number(v.waterGoalCups || 10))),
-          driveExercisesUrl: v.driveExercisesUrl.trim(),
-          driveMotivationUrl: v.driveMotivationUrl.trim()
-        });
-        saveData("✅ פרטי האתר עודכנו"); renderAll();
+        const cms = ensureCms();
+        const clean = v.text.trim();
+        if (clean) cms.textOverrides[key] = clean;
+        else delete cms.textOverrides[key];
+        saveData("✅ הטקסט עודכן");
+        applyCmsToDom();
       }
     });
-  };
+  }, true);
+
+  $("brandIconUploadInput")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImage(file, 256);
+      ensureCms().brandIcon = dataUrl;
+      if ($("stBrandIconUrl")) $("stBrandIconUrl").value = dataUrl;
+      if ($("stLogoPreview")) $("stLogoPreview").src = dataUrl;
+      saveData("🖼️ לוגו האתר עודכן ונשמר!");
+      renderMetaAndBanners();
+    } catch { showToast("❌ שגיאה בעיבוד קובץ הלוגו", true); }
+    finally { e.target.value = ""; }
+  });
 
   // Banner custom image upload
   document.querySelectorAll("[data-edit-banner]").forEach((btn) => {
@@ -3235,10 +4378,14 @@ function bindEvents() {
     const file = e.target.files?.[0];
     if (!file || !state.pendingBannerKey) return;
     try {
-      const dataUrl = await compressImage(file);
-      state.data.meta.banners[state.pendingBannerKey] = dataUrl;
+      const key = state.pendingBannerKey;
+      const dataUrl = await compressImage(file, 1000);
+      state.data.meta.banners[key] = dataUrl;
       saveData("🖼️ התמונה עודכנה ונשמרה");
       renderMetaAndBanners();
+      if ($("siteStudioModal")?.classList.contains("open") && activeStudioTab === "banners") {
+        renderSiteStudioTab("banners");
+      }
     } catch { showToast("❌ שגיאה בעיבוד התמונה", true); }
     finally { e.target.value = ""; state.pendingBannerKey = null; }
   };
@@ -3662,9 +4809,10 @@ function boot() {
   switchTab(startTab, { preserveScroll: true, skipHistory: true });
   initFirebaseCloud();
 
-  // הצגת הודעת זכויות היוצרים בכניסה ראשונה בלבד (לא קופצת לאדמין)
+  // הצגת הודעת זכויות היוצרים בכניסה ראשונה בלבד (לא קופצת לאדמין ונשלטת מה-CMS)
   setTimeout(() => {
     if (state.isAdmin) return;
+    if (ensureCms().legal?.showPopupToGuests === false) return;
     if (localStorage.getItem(STORAGE_ADMIN_KNOWN_KEY) === "1") return;
     if (localStorage.getItem(STORAGE_LEGAL_ACK_KEY) === "1") return;
     if ($("legalCloseXBtn")) $("legalCloseXBtn").hidden = true;
