@@ -25,6 +25,100 @@ export const DEFAULT_LIFE_DATA = {
     "driveExercisesUrl": "https://drive.google.com/drive/folders/13hLLm2r8u8H86FQb29R2UeA1sxkJsPwS?usp=sharing",
     "driveMotivationUrl": "https://drive.google.com/drive/folders/1ky3kWU4x22SAiYp_edVAhvoy96t0IX3j?usp=sharing"
   },
+  "cms": {
+    "brandIcon": "./icon.svg",
+    "searchPlaceholder": "🔍 חפש באתר: שיניים, סקוואט, קלוריות, רכב...",
+    "announcement": {
+      "enabled": false,
+      "text": "",
+      "tone": "info"
+    },
+    "tabs": {
+      "today": { "icon": "🌿", "label": "היום שלי", "mobileLabel": "היום", "visible": true },
+      "guides": { "icon": "📚", "label": "מדריך והרגלים", "mobileLabel": "מדריך", "visible": true },
+      "fitness": { "icon": "🏋️", "label": "כושר ותנועה", "mobileLabel": "כושר", "visible": true },
+      "nutrition": { "icon": "🥗", "label": "תזונה ומתכונים", "mobileLabel": "תזונה", "visible": true },
+      "home": { "icon": "🏡", "label": "בית, רכב וטכנולוגיה", "mobileLabel": "בית/רכב", "visible": true },
+      "journal": { "icon": "📓", "label": "יומן ובריאות", "mobileLabel": "יומן", "visible": true }
+    },
+    "bannersText": {
+      "today": { "eyebrow": "", "title": "", "desc": "" },
+      "guides": {
+        "eyebrow": "ידע מאומת ומרוכז במקום אחד",
+        "title": "מדריך ההרגלים והעקרונות שלך",
+        "desc": "שיניים, יציבה, עיניים, נשימה וקול, שינה עמוקה וחוסן נפשי — ללא כפילויות וללא מיתוסים."
+      },
+      "fitness": {
+        "eyebrow": "כוח, מפרקים בריאים ואריכות ימים",
+        "title": "כושר, מתיחות ותוכניות אימון",
+        "desc": "כולל תוכנית ⭐ אריכות ימים במינימום זמן (20 דק׳) לעסוקים — גוף חזק, גמיש וללא כאבים עד גיל מופלג."
+      },
+      "nutrition": {
+        "eyebrow": "פשוט, טעים ומבוסס מדע",
+        "title": "תזונה, מתכונים ותוספים",
+        "desc": "מחשבון חלבון אישי, רעיונות לארוחות מאוזנות, מאגר מזונות והמלצות תוספים מדויקות."
+      },
+      "home": {
+        "eyebrow": "שקט נפשי דרך סדר, בטיחות ומניעה",
+        "title": "תחזוקת בית, רכב וטכנולוגיה",
+        "desc": "לוח משימות תקופתי חכם + צ׳ק-ליסטים לבטיחות נהיגה, ציוד ברכב, בית חכם וגיבויים."
+      },
+      "journal": {
+        "eyebrow": "הקשבה לעצמך לאורך הדרך",
+        "title": "יומן יומי, מעקב כאבים וביקורות רפואיות",
+        "desc": "הכרת תודה, 3 דברים טובים ותכנון מחר, תיעוד כאבים לרופא ומעקב בדיקות שנתיות."
+      }
+    },
+    "widgets": {
+      "showSearch": true,
+      "showWater": true,
+      "showBreath": true,
+      "showTimer": true,
+      "showAiCalories": true,
+      "showAiMealPlans": true,
+      "showAuditBtn": true
+    },
+    "breathModes": [
+      { "id": "bm-1", "label": "הרגעה 4-4-6", "pattern": "4-4-6" },
+      { "id": "bm-2", "label": "סרעפתית 4-6", "pattern": "4-0-6" },
+      { "id": "bm-3", "label": "איזון 4-4-4", "pattern": "4-4-4" },
+      { "id": "bm-4", "label": "שינה 4-7-8", "pattern": "4-7-8" }
+    ],
+    "timerPresets": [
+      { "id": "tp-1", "label": "25 דק׳", "name": "פומודורו 25 דק׳", "sec": 1500 },
+      { "id": "tp-2", "label": "20 דק׳ עיניים", "name": "עיניים 20-20-20", "sec": 1200 },
+      { "id": "tp-3", "label": "5 דק׳ מתיחה", "name": "מתיחות / קיר 5 דק׳", "sec": 300 },
+      { "id": "tp-4", "label": "60 ש׳ סט", "name": "מנוחת סט 60 ש׳", "sec": 60 }
+    ],
+    "sectionTitles": {
+      "todayPhases": "🌿 זרימת היום שלך (גמישה וללא לחץ זמנים)",
+      "nutritionRecipes": "🍽️ אפשרויות ארוחה ומתכונים",
+      "nutritionFoods": "🛒 מאגר מזונות מומלצים",
+      "nutritionSupps": "💊 תוספי תזונה (מדויק ומבוסס)",
+      "homeMaint": "🗓️ לוח תחזוקה תקופתית חכם (חודשי / רבעוני / חצי-שנתי / שנתי)",
+      "homeChecklists": "✅ צ׳ק-ליסטים וכללי זהב (רכב, בית וטכנולוגיה)",
+      "journalCheckups": "🩺 מעקב ביקורות רפואיות שנתיות"
+    },
+    "legal": {
+      "footerText": "© {year} מאיר חדד — כל הזכויות שמורות. העתקה או שימוש ללא רשות אסורים.",
+      "footerLinkLabel": "תנאי שימוש וזכויות ⚖️",
+      "modalTitle": "⚖️ זכויות יוצרים ותנאי שימוש — MH-LIFEWISE",
+      "copyrightTitle": "© כל הזכויות שמורות למאיר חדד (Meir Hadad).",
+      "copyrightBody": "האתר MH-LIFEWISE, לרבות המבנה, העיצוב, האיורים, הקוד, הטקסטים, תוכניות האימון והתכנים שבו, שייכים לבעל האתר ומוגנים בזכויות יוצרים. אין להעתיק, לשכפל, לפרסם מחדש, להפיץ או לעשות שימוש מסחרי או ציבורי בכל חלק מהאתר ותוכנו ללא רשות מפורשת מראש.",
+      "disclaimerBody": "המידע באתר (כולל כושר, תזונה, קלוריות AI, שינה ותחזוקה) מיועד למידע כללי ולמעקב אישי בלבד ואינו מהווה ייעוץ רפואי, תזונתי או מקצועי. כל שימוש באתר ובכליו הוא על אחריות המשתמש בלבד.",
+      "showPopupToGuests": true
+    },
+    "theme": {
+      "accentDark": "#6ec4a8",
+      "accentLight": "#2f7d66",
+      "warmDark": "#dfbe8f",
+      "warmLight": "#b58443",
+      "radius": 18,
+      "fontScale": 100,
+      "customCss": ""
+    },
+    "textOverrides": {}
+  },
   "dailyPhases": [
     {
       "id": "phase-morning",
