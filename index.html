@@ -30,8 +30,16 @@
         <button type="button" class="scope-btn active" id="scopePersonalBtn">👤 האתר האישי שלי</button>
         <button type="button" class="scope-btn" id="scopeGlobalBtn">🌐 ערוך אתר כללי לכולם</button>
         <button type="button" class="scope-btn" id="scopeOtherUsersBtn">👥 ערוך למשתמש אחר</button>
+        <button type="button" class="scope-btn" id="openSiteStudioAdminBtn">🎛️ סטודיו עריכת הכל</button>
       </div>
       <span id="adminActiveScopeHint" style="font-size:0.77rem;opacity:0.9;">עורך כעת: המרחב האישי שלך</span>
+    </div>
+  </div>
+
+  <!-- Site-Wide Announcement Bar (נשלט מסטודיו עריכת האתר) -->
+  <div id="siteAnnouncementBar" class="site-announcement-bar" hidden>
+    <div class="container site-announcement-inner">
+      <span id="siteAnnouncementText"></span>
     </div>
   </div>
 
@@ -106,7 +114,9 @@
     <div id="liveEditBanner" class="live-edit-banner" hidden>
       <div id="liveEditBannerText"><strong>✏️ מצב עריכה חי פעיל</strong> — כל שינוי נשמר אוטומטית בחשבון ה-Google שלך בענן.</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" id="editSiteMetaBtn" class="btn btn-xs btn-primary">⚙️ כותרת ומוטו</button>
+        <button type="button" id="openSiteStudioBtn" class="btn btn-xs btn-primary">🎛️ סטודיו עריכת הכל</button>
+        <button type="button" id="toggleClickTextEditBtn" class="btn btn-xs btn-soft" title="הפעל כדי ללחוץ על כל כותרת או טקסט בדף ולערוך ישירות">🎯 עריכת טקסט חופשי</button>
+        <button type="button" id="editSiteMetaBtn" class="btn btn-xs">⚙️ כותרת ומוטו</button>
         <button type="button" id="exitEditModeBtn" class="btn btn-xs">✅ סיום עריכה</button>
       </div>
     </div>
@@ -809,7 +819,37 @@
     </div>
   </div>
 
+  <!-- Full Site CMS Studio Modal (עריכת כל רכיבי האתר ללא גישה לקבצים) -->
+  <div id="siteStudioModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="סטודיו עריכת אתר מלא">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3>🎛️ סטודיו עריכת האתר המלא (CMS)</h3>
+          <div id="studioScopeHint" style="font-size:0.78rem;color:var(--accent);margin-top:2px;"></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" id="studioQuickGlobalBtn" class="btn btn-xs btn-warm" hidden>🌐 עבור לעריכה לכולם</button>
+          <button type="button" class="modal-close" data-close-modal="siteStudioModal" aria-label="סגור">✕</button>
+        </div>
+      </div>
+      <div class="studio-tabs-bar" id="studioTabsBar">
+        <button type="button" class="studio-tab-btn active" data-studio-tab="identity">🏷️ זהות, לוגו והודעה</button>
+        <button type="button" class="studio-tab-btn" data-studio-tab="banners">🖼️ באנרים וכותרות</button>
+        <button type="button" class="studio-tab-btn" data-studio-tab="nav">🧭 לשוניות, כלים ומצבים</button>
+        <button type="button" class="studio-tab-btn" data-studio-tab="theme">🎨 עיצוב ו-CSS חי</button>
+        <button type="button" class="studio-tab-btn" data-studio-tab="legal">⚖️ פוטר וזכויות</button>
+        <button type="button" class="studio-tab-btn" data-studio-tab="json">🧬 JSON מלא (הכל)</button>
+      </div>
+      <div class="modal-body" id="siteStudioBody"></div>
+      <div class="modal-footer" style="justify-content:space-between;">
+        <span style="font-size:0.78rem;color:var(--text-muted);">כל שינוי מסתנכרן אוטומטית לענן ולגיבוי</span>
+        <button type="button" class="btn btn-sm" data-close-modal="siteStudioModal">סגור</button>
+      </div>
+    </div>
+  </div>
+
   <input type="file" id="bannerImageUploadInput" accept="image/*" hidden>
+  <input type="file" id="brandIconUploadInput" accept="image/*" hidden>
 
   <script type="module" src="./app.js"></script>
 </body>
