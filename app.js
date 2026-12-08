@@ -73,6 +73,52 @@ function parsePlayableVideoUrl(rawUrl = "") {
   return null;
 }
 
+const ADFREE_PIPED_APIS = ["https://pipedapi.kavin.rocks", "https://api.piped.private.coffee", "https://pipedapi.adminforge.de"];
+const ADFREE_INVIDIOUS_APIS = ["https://inv.nadeko.net", "https://invidious.nerdvpn.de", "https://yewtu.be"];
+const adFreeVideoMemCache = new Map();
+
+async function fetchWithShortTimeout(url, ms = 2600) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try { return await fetch(url, { signal: ctrl.signal }); }
+  finally { clearTimeout(t); }
+}
+
+async function fetchAdFreeYoutubeStream(videoId) {
+  if (!videoId || !navigator.onLine) return null;
+  if (adFreeVideoMemCache.has(videoId)) return adFreeVideoMemCache.get(videoId);
+
+  const pipedTasks = ADFREE_PIPED_APIS.map(async (base) => {
+    const res = await fetchWithShortTimeout(`${base}/streams/${encodeURIComponent(videoId)}`, 2600);
+    if (!res.ok) throw new Error("piped");
+    const data = await res.json();
+    const streams = (data?.videoStreams || []).filter((s) => !s.videoOnly && s.url && /mp4|webm/i.test(s.mimeType || ""));
+    streams.sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0));
+    const best = streams.find((s) => (parseInt(s.quality) || 0) <= 720) || streams[0];
+    if (!best?.url) throw new Error("no stream");
+    return { streamUrl: best.url, poster: data?.thumbnailUrl || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` };
+  });
+
+  const invTasks = ADFREE_INVIDIOUS_APIS.map(async (base) => {
+    const res = await fetchWithShortTimeout(`${base}/api/v1/videos/${encodeURIComponent(videoId)}?fields=formatStreams`, 2600);
+    if (!res.ok) throw new Error("inv");
+    const data = await res.json();
+    const streams = (data?.formatStreams || []).filter((s) => s.url && /mp4|webm/i.test(s.type || ""));
+    streams.sort((a, b) => (parseInt(b.qualityLabel) || 0) - (parseInt(a.qualityLabel) || 0));
+    const best = streams.find((s) => (parseInt(s.qualityLabel) || 0) <= 720) || streams[0];
+    if (!best?.url) throw new Error("no stream");
+    return { streamUrl: best.url, poster: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` };
+  });
+
+  try {
+    const winner = await Promise.any([...pipedTasks, ...invTasks]);
+    adFreeVideoMemCache.set(videoId, winner);
+    return winner;
+  } catch {
+    return null;
+  }
+}
+
 function parseRestToSeconds(restStr = "") {
   const s = String(restStr || "");
   const m = s.match(/(\d+)/);
@@ -177,8 +223,19 @@ function mergeCmsConfig(parsedCms = {}) {
     timerPresets: Array.isArray(src.timerPresets) && src.timerPresets.length ? src.timerPresets : baseCms.timerPresets,
     sectionTitles: { ...baseCms.sectionTitles, ...(src.sectionTitles || {}) },
     legal: { ...baseCms.legal, ...(src.legal || {}) },
-    theme: { ...baseCms.theme, ...(src.theme || {}) },
+    theme: {
+      bgDark: "#0b1316",
+      surfaceDark: "#142227",
+      textDark: "#edf4f2",
+      bgLight: "#f5f8f6",
+      surfaceLight: "#ffffff",
+      textLight: "#1c2c28",
+      ...baseCms.theme,
+      ...(src.theme || {})
+    },
     textOverrides: { ...(baseCms.textOverrides || {}), ...(src.textOverrides || {}) },
+    linkOverrides: { ...(baseCms.linkOverrides || {}), ...(src.linkOverrides || {}) },
+    panelStyles: { ...(baseCms.panelStyles || {}), ...(src.panelStyles || {}) },
     hiddenBlocks: Array.isArray(src.hiddenBlocks) ? src.hiddenBlocks : [],
     customCode: {
       enabled: true,
@@ -848,14 +905,24 @@ function applyCmsTheme(theme) {
   const rad = Math.max(8, Math.min(28, Number(theme.radius) || 18));
   const scale = Math.max(85, Math.min(120, Number(theme.fontScale) || 100));
   const safeCustomCss = IS_SAFE_MODE ? "" : String(theme.customCss || "").replace(/<\/style/gi, "");
+  const surfDark = theme.surfaceDark || "#142227";
+  const surfLight = theme.surfaceLight || "#ffffff";
   styleEl.textContent = `
     html { font-size: ${scale}%; }
     :root {
+      --bg: ${theme.bgDark || "#0b1316"};
+      --surface-solid: ${surfDark};
+      --surface: color-mix(in srgb, ${surfDark} 92%, transparent);
+      --text: ${theme.textDark || "#edf4f2"};
       --accent: ${theme.accentDark || "#6ec4a8"};
       --warm: ${theme.warmDark || "#dfbe8f"};
       --radius: ${rad}px;
     }
     body.light-mode {
+      --bg: ${theme.bgLight || "#f5f8f6"};
+      --surface-solid: ${surfLight};
+      --surface: color-mix(in srgb, ${surfLight} 95%, transparent);
+      --text: ${theme.textLight || "#1c2c28"};
       --accent: ${theme.accentLight || "#2f7d66"};
       --warm: ${theme.warmLight || "#b58443"};
     }
@@ -1016,7 +1083,52 @@ function registerInlineCmsTextTargets() {
       inp.dataset.cmsPlaceholderKey = `ph:${inp.id}`;
       inp.dataset.cmsDefaultPlaceholder = inp.placeholder || "";
     });
+
+    // תמיכה בעריכת אפשרויות של כל הרשימות הנפתחות (<select>)
+    viewEl.querySelectorAll("select[id]").forEach((sel) => {
+      if (sel.id === "breathModeSelect" || sel.dataset.cmsSelectKey) return;
+      sel.dataset.cmsSelectKey = `sel:${sel.id}`;
+      Array.from(sel.options).forEach((o) => {
+        if (!o.dataset.cmsDefaultText) o.dataset.cmsDefaultText = o.textContent.trim();
+      });
+    });
+
+    // סימון כל כרטיס/פאנל קבוע לעריכת צבע רקע, מסגרת והסתרה
+    viewEl.querySelectorAll(":scope > .card, :scope > .grid-2 > .card, :scope .tools-grid > .tool-card").forEach((panel, pIdx) => {
+      if (panel.dataset.cmsPanelKey) return;
+      panel.dataset.cmsPanelKey = panel.id ? `id:${panel.id}` : `panel:${viewId}:${pIdx}`;
+    });
   });
+
+  // כפתורי סרגל עליון, חיפוש ופוטר
+  ["#openAuditBtn", "#openCloudModalBtn", "#mOpenAuditBtn", "#mOpenCloudBtn", "#openLegalModalBtn", "#aiFoodImgBtn", "#manualFoodAddBtn", "#openAiSettingsQuickBtn"].forEach((sel) => {
+    const el = document.querySelector(sel);
+    if (el && !el.dataset.cmsText) assignTarget(el, `id:${el.id}`);
+  });
+  ["#openTrashBtn", "#mOpenTrashBtn"].forEach((sel) => {
+    const el = document.querySelector(sel);
+    if (!el || el.dataset.cmsText) return;
+    let slot = el.querySelector(":scope > .cms-text-slot");
+    if (!slot) {
+      const movable = Array.from(el.childNodes).filter((n) => !(n.nodeType === 1 && n.id?.includes("TrashCountBadge")));
+      slot = document.createElement("span");
+      slot.className = "cms-text-slot";
+      if (movable[0]) el.insertBefore(slot, movable[0]);
+      else el.prepend(slot);
+      movable.forEach((n) => slot.appendChild(n));
+    }
+    el.dataset.cmsPreserveChildren = "1";
+    el.dataset.cmsText = `id:${el.id}`;
+    el.dataset.cmsDefaultText = slot.textContent.trim();
+  });
+  document.querySelectorAll("main a[data-cms-text]").forEach((a) => {
+    if (!a.dataset.cmsDefaultHref) a.dataset.cmsDefaultHref = a.getAttribute("href") || "";
+  });
+  const gsInp = $("globalSearchInput");
+  if (gsInp && !gsInp.dataset.cmsPlaceholderKey) {
+    gsInp.dataset.cmsPlaceholderKey = "ph:globalSearchInput";
+    gsInp.dataset.cmsDefaultPlaceholder = gsInp.placeholder || "";
+  }
 }
 
 function applyCmsToDom() {
@@ -1068,21 +1180,21 @@ function applyCmsToDom() {
     if (firstVis !== state.activeTab) switchTab(firstVis, { skipHistory: true });
   }
 
-  // 5. ווידג׳טים וחיפוש
+  // 5. ווידג׳טים וחיפוש (במצב עריכה מוצגים בעמעום כדי שאפשר יהיה להחזירם בלחיצה)
   const w = cms.widgets || {};
   const searchWrap = document.querySelector(".search-bar-wrap");
-  if (searchWrap) searchWrap.hidden = w.showSearch === false;
+  if (searchWrap) searchWrap.classList.toggle("cms-panel-hidden", w.showSearch === false);
   if ($("globalSearchInput") && cms.searchPlaceholder) {
     $("globalSearchInput").placeholder = cms.searchPlaceholder;
   }
   const toolCards = document.querySelectorAll("#view-today .tools-grid > .tool-card");
-  if (toolCards[0]) toolCards[0].hidden = w.showWater === false;
-  if (toolCards[1]) toolCards[1].hidden = w.showBreath === false;
-  if (toolCards[2]) toolCards[2].hidden = w.showTimer === false;
+  if (toolCards[0]) toolCards[0].classList.toggle("cms-panel-hidden", w.showWater === false);
+  if (toolCards[1]) toolCards[1].classList.toggle("cms-panel-hidden", w.showBreath === false);
+  if (toolCards[2]) toolCards[2].classList.toggle("cms-panel-hidden", w.showTimer === false);
   const calCard = $("calSummaryBadge")?.closest(".card");
-  if (calCard) calCard.hidden = w.showAiCalories === false;
+  if (calCard) calCard.classList.toggle("cms-panel-hidden", w.showAiCalories === false);
   const planCard = $("aiPlanGenerateBtn")?.closest(".card");
-  if (planCard) planCard.hidden = w.showAiMealPlans === false;
+  if (planCard) planCard.classList.toggle("cms-panel-hidden", w.showAiMealPlans === false);
   if ($("openAuditBtn")) $("openAuditBtn").hidden = w.showAuditBtn === false;
   if ($("mOpenAuditBtn")) $("mOpenAuditBtn").hidden = w.showAuditBtn === false;
 
@@ -1248,19 +1360,54 @@ function applyCmsToDom() {
     `;
   }
 
-  // 10. עקיפות טקסט חופשיות ([data-cms-text] ו-Placeholders)
+ // 10. עקיפות טקסט, קישורים, רשימות נפתחות, Placeholders ועיצוב פאנלים
   const overrides = cms.textOverrides || {};
+  const linkOv = cms.linkOverrides || {};
+  const pStyles = cms.panelStyles || {};
+
   document.querySelectorAll("[data-cms-text]").forEach((el) => {
     if (state.breathRunning && (el.id === "breathOrb" || el.id === "breathInstruction" || el.id === "breathToggleBtn")) return;
     if (state.timerRunning && el.id === "timerLabelTag") return;
     const key = el.dataset.cmsText;
     const custom = overrides[key];
-    el.textContent = (custom !== undefined && custom !== "") ? custom : (el.dataset.cmsDefaultText || el.textContent);
+    if (el.dataset.cmsPreserveChildren === "1") {
+      const slot = el.querySelector(":scope > .cms-text-slot");
+      if (slot) slot.textContent = (custom !== undefined && custom !== "") ? custom : (el.dataset.cmsDefaultText || slot.textContent);
+    } else {
+      el.textContent = (custom !== undefined && custom !== "") ? custom : (el.dataset.cmsDefaultText || el.textContent);
+    }
+    if (el.tagName === "A") {
+      const customHref = linkOv[key];
+      if (customHref) el.setAttribute("href", safeUrl(customHref));
+      else if (el.dataset.cmsDefaultHref !== undefined && el.id !== "driveExercisesLink" && el.id !== "driveMotivationLink") {
+        el.setAttribute("href", el.dataset.cmsDefaultHref);
+      }
+    }
   });
+
   document.querySelectorAll("[data-cms-placeholder-key]").forEach((inp) => {
     const phKey = inp.dataset.cmsPlaceholderKey;
     const customPh = overrides[phKey];
-    inp.placeholder = (customPh !== undefined && customPh !== "") ? customPh : (inp.dataset.cmsDefaultPlaceholder || "");
+    if (phKey === "ph:globalSearchInput" && cms.searchPlaceholder && !customPh) {
+      inp.placeholder = cms.searchPlaceholder;
+    } else {
+      inp.placeholder = (customPh !== undefined && customPh !== "") ? customPh : (inp.dataset.cmsDefaultPlaceholder || "");
+    }
+  });
+
+  document.querySelectorAll("[data-cms-select-key]").forEach((sel) => {
+    Array.from(sel.options).forEach((opt) => {
+      const optKey = `opt:${sel.id}:${opt.value}`;
+      const custom = overrides[optKey];
+      opt.textContent = (custom !== undefined && custom !== "") ? custom : (opt.dataset.cmsDefaultText || opt.textContent);
+    });
+  });
+
+  document.querySelectorAll("[data-cms-panel-key]").forEach((panel) => {
+    const st = pStyles[panel.dataset.cmsPanelKey] || {};
+    if (st.hidden === true) panel.classList.add("cms-panel-hidden");
+    panel.style.background = st.bg || "";
+    panel.style.borderColor = st.border || "";
   });
 
   // 11. הסתרה/הצגה של פאנלים מותאמים (באנרים וכרטיסים קבועים)
@@ -1280,11 +1427,13 @@ function applyCmsToDom() {
   blockMap.forEach(([key, el]) => {
     if (!el) return;
     el.dataset.cmsBlock = key;
-    el.hidden = hiddenSet.has(key);
+    if (hiddenSet.has(key)) el.classList.add("cms-panel-hidden");
+    else if (!pStyles[el.dataset.cmsPanelKey]?.hidden) el.classList.remove("cms-panel-hidden");
   });
 
-  // 12. קוד HTML ו-JS חי שנשמר ב-Firebase
+  // 12. קוד HTML ו-JS חי שנשמר ב-Firebase + עפרונות עריכה
   applyCmsCustomCode(false);
+  if (state.editMode) mountLiveEditPencils();
 }
 
 function openBannerTextEditor(key) {
@@ -1919,28 +2068,49 @@ function renderFitness() {
       if (!btn) return;
       btn.onclick = () => {
         stopAllInlineVideos();
-        let useStandard = false;
+        let mode = "adfree"; // adfree | nocookie | standard
         const renderPlaying = () => {
-          const domain = useStandard ? "https://www.youtube.com" : "https://www.youtube-nocookie.com";
+          const domain = mode === "standard" ? "https://www.youtube.com" : "https://www.youtube-nocookie.com";
+          const embedHtml = `<iframe src="${domain}/embed/${encodeURIComponent(ytId)}?autoplay=1&rel=0&iv_load_policy=3&cc_load_policy=0&fs=1&playsinline=1" title="${escapeHtml(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
           box.classList.add("is-playing");
           box.innerHTML = `
-            <div class="inline-video-stage">
-              <iframe src="${domain}/embed/${encodeURIComponent(ytId)}?autoplay=1&rel=0&iv_load_policy=3&cc_load_policy=0&fs=1&playsinline=1" title="${escapeHtml(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>
+            <div class="inline-video-stage" data-vid-stage>
+              ${mode === "adfree" ? `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9be5cd;font-size:0.84rem;font-weight:700;">🛡️ טוען זרם וידאו נקי ללא פרסומות...</div>` : embedHtml}
             </div>
             <div class="inline-video-toolbar">
               <button type="button" class="btn btn-xs btn-danger" data-inline-stop>✕ סגור נגן</button>
-              <div style="display:flex;gap:6px;">
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span style="font-size:0.72rem;color:var(--text-muted);" data-inline-status>${mode === "adfree" ? "🛡️ נקי" : "🎬 No-Cookie"}</span>
                 <button type="button" class="btn btn-xs btn-soft" data-inline-mirror>🔄 החלף שרת</button>
                 <button type="button" class="btn btn-xs" data-inline-expand>⛶ פתח מוגדל</button>
               </div>
             </div>
           `;
           box.querySelector("[data-inline-stop]").onclick = resetBox;
-          box.querySelector("[data-inline-mirror]").onclick = () => { useStandard = !useStandard; renderPlaying(); };
+          box.querySelector("[data-inline-mirror]").onclick = () => {
+            mode = mode === "adfree" ? "nocookie" : (mode === "nocookie" ? "standard" : "adfree");
+            renderPlaying();
+          };
           box.querySelector("[data-inline-expand]").onclick = () => {
             const cardLink = box.closest(".exercise-row")?.querySelector("a.link-chip");
             if (cardLink) cardLink.click();
           };
+          if (mode === "adfree") {
+            const stage = box.querySelector("[data-vid-stage]");
+            const stLbl = box.querySelector("[data-inline-status]");
+            fetchAdFreeYoutubeStream(ytId).then((stream) => {
+              if (!document.body.contains(stage) || mode !== "adfree") return;
+              if (stream?.streamUrl) {
+                stage.innerHTML = `<video src="${escapeHtml(stream.streamUrl)}" poster="${escapeHtml(stream.poster)}" controls autoplay playsinline></video>`;
+                const vEl = stage.querySelector("video");
+                if (vEl) vEl.onerror = () => { stage.innerHTML = embedHtml; if (stLbl) stLbl.textContent = "🎬 No-Cookie"; };
+                if (stLbl) stLbl.textContent = "🛡️ ללא פרסומות ✓";
+              } else {
+                stage.innerHTML = embedHtml;
+                if (stLbl) stLbl.textContent = "🛡️ No-Cookie";
+              }
+            });
+          }
         };
         renderPlaying();
       };
@@ -3640,6 +3810,12 @@ function applyCurrentStudioTabToStateOnly() {
     };
   } else if (activeStudioTab === "theme" && $("stAccDark")) {
     cms.theme = {
+      bgDark: $("stBgDark")?.value || "#0b1316",
+      surfaceDark: $("stSurfDark")?.value || "#142227",
+      textDark: $("stTextDark")?.value || "#edf4f2",
+      bgLight: $("stBgLight")?.value || "#f5f8f6",
+      surfaceLight: $("stSurfLight")?.value || "#ffffff",
+      textLight: $("stTextLight")?.value || "#1c2c28",
       accentDark: $("stAccDark").value,
       accentLight: $("stAccLight").value,
       warmDark: $("stWarmDark").value,
@@ -4060,12 +4236,18 @@ function renderSiteStudioTab(tab) {
     const th = cms.theme || {};
     body.innerHTML = `
       <div class="studio-card">
-        <h4>🎨 צבעים, עיגול פינות וגודל גופן (תצוגה חיה)</h4>
+        <h4>🎨 צבעים, רקעים, עיגול פינות וגודל גופן (תצוגה חיה)</h4>
         <div class="studio-color-grid" style="margin-bottom:12px;">
-          <label class="studio-color-box"><span>צבע ראשי (מצב כהה)</span><input type="color" id="stAccDark" value="${escapeHtml(th.accentDark || "#6ec4a8")}"></label>
-          <label class="studio-color-box"><span>צבע ראשי (מצב בהיר)</span><input type="color" id="stAccLight" value="${escapeHtml(th.accentLight || "#2f7d66")}"></label>
-          <label class="studio-color-box"><span>צבע הדגשה חם (כהה)</span><input type="color" id="stWarmDark" value="${escapeHtml(th.warmDark || "#dfbe8f")}"></label>
-          <label class="studio-color-box"><span>צבע הדגשה חם (בהיר)</span><input type="color" id="stWarmLight" value="${escapeHtml(th.warmLight || "#b58443")}"></label>
+          <label class="studio-color-box"><span>רקע ראשי (כהה)</span><input type="color" id="stBgDark" value="${escapeHtml(th.bgDark || "#0b1316")}"></label>
+          <label class="studio-color-box"><span>רקע כרטיסים (כהה)</span><input type="color" id="stSurfDark" value="${escapeHtml(th.surfaceDark || "#142227")}"></label>
+          <label class="studio-color-box"><span>צבע טקסט (כהה)</span><input type="color" id="stTextDark" value="${escapeHtml(th.textDark || "#edf4f2")}"></label>
+          <label class="studio-color-box"><span>צבע ראשי (כהה)</span><input type="color" id="stAccDark" value="${escapeHtml(th.accentDark || "#6ec4a8")}"></label>
+          <label class="studio-color-box"><span>הדגשה חמה (כהה)</span><input type="color" id="stWarmDark" value="${escapeHtml(th.warmDark || "#dfbe8f")}"></label>
+          <label class="studio-color-box"><span>רקע ראשי (בהיר)</span><input type="color" id="stBgLight" value="${escapeHtml(th.bgLight || "#f5f8f6")}"></label>
+          <label class="studio-color-box"><span>רקע כרטיסים (בהיר)</span><input type="color" id="stSurfLight" value="${escapeHtml(th.surfaceLight || "#ffffff")}"></label>
+          <label class="studio-color-box"><span>צבע טקסט (בהיר)</span><input type="color" id="stTextLight" value="${escapeHtml(th.textLight || "#1c2c28")}"></label>
+          <label class="studio-color-box"><span>צבע ראשי (בהיר)</span><input type="color" id="stAccLight" value="${escapeHtml(th.accentLight || "#2f7d66")}"></label>
+          <label class="studio-color-box"><span>הדגשה חמה (בהיר)</span><input type="color" id="stWarmLight" value="${escapeHtml(th.warmLight || "#b58443")}"></label>
         </div>
         <div class="form-row">
           <div class="form-group">
@@ -4091,6 +4273,12 @@ function renderSiteStudioTab(tab) {
       $("stRadVal").textContent = `${$("stRadius").value}px`;
       $("stFontVal").textContent = `${$("stFontScale").value}%`;
       applyCmsTheme({
+        bgDark: $("stBgDark").value,
+        surfaceDark: $("stSurfDark").value,
+        textDark: $("stTextDark").value,
+        bgLight: $("stBgLight").value,
+        surfaceLight: $("stSurfLight").value,
+        textLight: $("stTextLight").value,
         accentDark: $("stAccDark").value,
         accentLight: $("stAccLight").value,
         warmDark: $("stWarmDark").value,
@@ -4101,7 +4289,7 @@ function renderSiteStudioTab(tab) {
       });
       markStudioDirty(true);
     };
-    ["stAccDark", "stAccLight", "stWarmDark", "stWarmLight", "stRadius", "stFontScale", "stCustomCss"].forEach((id) => {
+    ["stBgDark", "stSurfDark", "stTextDark", "stBgLight", "stSurfLight", "stTextLight", "stAccDark", "stAccLight", "stWarmDark", "stWarmLight", "stRadius", "stFontScale", "stCustomCss"].forEach((id) => {
       $(id).addEventListener("input", previewLive);
     });
     $("stResetThemeBtn").onclick = async () => {
@@ -4183,6 +4371,8 @@ function renderSiteStudioTab(tab) {
 
     $("stClearTextOverridesBtn").onclick = async () => {
       cms.textOverrides = {};
+      cms.linkOverrides = {};
+      cms.panelStyles = {};
       saveData("", { immediate: false });
       applyCmsToDom();
       await flushCloudSaveNow(true);
@@ -5071,6 +5261,11 @@ function initAppBackNavigation() {
       keepBackGuardAliveIfRoot();
       return;
     }
+    if ($("cmsContextBackdrop") && !$("cmsContextBackdrop").hidden) {
+      closeCmsContextMenu();
+      keepBackGuardAliveIfRoot();
+      return;
+    }
     const legalEl = $("legalNoticeModal");
     if (legalEl?.classList.contains("open")) {
       if (localStorage.getItem(STORAGE_LEGAL_ACK_KEY) === "1") {
@@ -5230,17 +5425,166 @@ function closeCmsContextMenu() {
   }
 }
 
+function attachLivePencil(el, label, onClick) {
+  if (!el) return;
+  el.setAttribute("data-live-editable", "1");
+  el.querySelector(":scope > .live-edit-pencil")?.remove();
+  const pen = document.createElement("span");
+  pen.className = "live-edit-pencil";
+  pen.title = `ערוך: ${label}`;
+  pen.textContent = "✏️";
+  pen.onclick = (e) => { e.preventDefault(); e.stopPropagation(); onClick(el); };
+  el.appendChild(pen);
+}
+
+function openPlaceholderEditor(inp) {
+  const phKey = inp?.dataset?.cmsPlaceholderKey;
+  if (!phKey) return;
+  openEditorModal({
+    title: "⌨️ עריכת טקסט רמז בשדה (Placeholder)",
+    fields: [{
+      name: "ph",
+      label: "טקסט רמז חדש (השאר ריק לאיפוס)",
+      type: "textarea",
+      rows: 2,
+      value: ensureCms().textOverrides?.[phKey] ?? inp.placeholder ?? ""
+    }],
+    onSave: (v) => {
+      const c = ensureCms();
+      const clean = v.ph.trim();
+      if (phKey === "ph:globalSearchInput") c.searchPlaceholder = clean;
+      if (clean) c.textOverrides[phKey] = clean;
+      else delete c.textOverrides[phKey];
+      saveData("✅ טקסט הרמז עודכן");
+      applyCmsToDom();
+    }
+  });
+}
+
+function openSelectOptionsEditor(sel) {
+  if (!sel?.id) return;
+  const cms = ensureCms();
+  openEditorModal({
+    title: "📋 עריכת האפשרויות ברשימה הנפתחת",
+    fields: Array.from(sel.options).map((opt, i) => {
+      const optKey = `opt:${sel.id}:${opt.value}`;
+      return {
+        name: `opt_${i}`,
+        label: `אפשרות #${i + 1} (ריק = ברירת מחדל)`,
+        value: cms.textOverrides?.[optKey] ?? opt.textContent.trim()
+      };
+    }),
+    onSave: (v) => {
+      const c = ensureCms();
+      Array.from(sel.options).forEach((opt, i) => {
+        const optKey = `opt:${sel.id}:${opt.value}`;
+        const clean = String(v[`opt_${i}`] || "").trim();
+        if (clean) c.textOverrides[optKey] = clean;
+        else delete c.textOverrides[optKey];
+      });
+      saveData("✅ אפשרויות הרשימה עודכנו");
+      applyCmsToDom();
+    }
+  });
+}
+
+function openPanelStyleEditor(panel) {
+  const key = panel?.dataset?.cmsPanelKey;
+  if (!key) return;
+  const cms = ensureCms();
+  const cur = cms.panelStyles?.[key] || {};
+  const isBlockHidden = Boolean(panel.dataset.cmsBlock && (cms.hiddenBlocks || []).includes(panel.dataset.cmsBlock));
+  const h = panel.querySelector(".card-title, .tool-title span, h3")?.textContent?.trim() || "פאנל";
+  openEditorModal({
+    title: `📦 עריכת פאנל: ${h.slice(0, 30)}`,
+    fields: [
+      {
+        name: "hidden",
+        label: "מצב הצגה למבקרים",
+        type: "select",
+        options: [{ value: "no", label: "👁️ מוצג רגיל" }, { value: "yes", label: "🙈 מוסתר ממבקרים" }],
+        value: (cur.hidden || isBlockHidden || panel.classList.contains("cms-panel-hidden")) ? "yes" : "no"
+      },
+      { name: "bg", label: "צבע רקע מותאם לפאנל (#HEX או CSS — ריק לאיפוס)", dir: "ltr", value: cur.bg || "" },
+      { name: "border", label: "צבע מסגרת מותאם (#HEX — ריק לאיפוס)", dir: "ltr", value: cur.border || "" }
+    ],
+    onSave: (v) => {
+      const c = ensureCms();
+      c.panelStyles = c.panelStyles || {};
+      const hide = v.hidden === "yes";
+      c.panelStyles[key] = { hidden: hide, bg: v.bg.trim(), border: v.border.trim() };
+      if (panel.dataset.cmsBlock) {
+        c.hiddenBlocks = (c.hiddenBlocks || []).filter((x) => x !== panel.dataset.cmsBlock);
+        if (hide) c.hiddenBlocks.push(panel.dataset.cmsBlock);
+      }
+      if (!hide) panel.classList.remove("cms-panel-hidden");
+      saveData("✅ עיצוב הפאנל עודכן");
+      applyCmsToDom();
+    }
+  });
+}
+
+function mountLiveEditPencils() {
+  if (!state.editMode) return;
+  attachLivePencil($("brandHomeBtn"), "לוגו ושם האתר", () => openSiteStudio("identity"));
+  attachLivePencil($("siteAnnouncementBar"), "פס הודעה עליון", () => openSiteStudio("identity"));
+  attachLivePencil($("siteFooter"), "פוטר וזכויות יוצרים", () => openSiteStudio("legal"));
+
+  document.querySelectorAll(".desktop-tabs .tab-btn[data-tab], .mobile-nav .mnav-btn[data-tab]").forEach((btn) => {
+    const tKey = btn.dataset.tab;
+    attachLivePencil(btn, `לשונית ${tKey}`, () => {
+      const tCfg = ensureCms().tabs?.[tKey] || { icon: "•", label: tKey, mobileLabel: tKey, visible: true };
+      openEditorModal({
+        title: `✏️ עריכת לשונית (${tCfg.label || tKey})`,
+        fields: [
+          { name: "icon", label: "אייקון", value: tCfg.icon || "" },
+          { name: "label", label: "שם הלשונית במחשב", value: tCfg.label || "", required: true },
+          { name: "mobileLabel", label: "שם קצר בטלפון", value: tCfg.mobileLabel || "", required: true },
+          { name: "visible", label: "הצג לשונית", type: "select", options: [{ value: "yes", label: "כן" }, { value: "no", label: "הסתר" }], value: tCfg.visible !== false ? "yes" : "no" }
+        ],
+        onSave: (v) => {
+          ensureCms().tabs[tKey] = {
+            ...tCfg,
+            icon: v.icon.trim() || "•",
+            label: v.label.trim(),
+            mobileLabel: v.mobileLabel.trim(),
+            visible: v.visible !== "no"
+          };
+          saveData("✅ הלשונית עודכנה");
+          applyCmsToDom();
+        }
+      });
+    });
+  });
+
+  document.querySelectorAll("main [data-cms-panel-key]").forEach((panel) => {
+    const title = panel.querySelector(".card-title, .tool-title span, h3")?.textContent?.trim() || "פאנל";
+    attachLivePencil(panel, `עיצוב/הסתרת פאנל: ${title.slice(0, 24)}`, () => openPanelStyleEditor(panel));
+  });
+}
+
 function openDirectTextOverrideEditor(el, title = "✏️ עריכת טקסט") {
   const key = el.dataset.cmsText;
   if (!key) return;
   const cms = ensureCms();
-  const curVal = cms.textOverrides?.[key] ?? el.textContent.trim();
+  const currentClean = el.dataset.cmsPreserveChildren === "1"
+    ? (el.querySelector(":scope > .cms-text-slot")?.textContent || el.dataset.cmsDefaultText || "").trim()
+    : el.textContent.trim();
+  const curVal = cms.textOverrides?.[key] ?? currentClean;
   const linkedField = (el.tagName === "LABEL" && el.htmlFor) ? $(el.htmlFor) : null;
   const hasPlaceholder = Boolean(linkedField && linkedField.dataset.cmsPlaceholderKey);
 
   const fields = [
     { name: "text", label: "טקסט חדש (השאר ריק לאיפוס לברירת המחדל)", type: "textarea", rows: 2, value: curVal }
   ];
+  if (el.tagName === "A") {
+    fields.push({
+      name: "href",
+      label: "כתובת קישור (URL — ריק לאיפוס)",
+      dir: "ltr",
+      value: cms.linkOverrides?.[key] ?? el.getAttribute("href") ?? ""
+    });
+  }
   if (hasPlaceholder) {
     const phKey = linkedField.dataset.cmsPlaceholderKey;
     const curPh = cms.textOverrides?.[phKey] ?? linkedField.placeholder ?? "";
@@ -5256,13 +5600,22 @@ function openDirectTextOverrideEditor(el, title = "✏️ עריכת טקסט") 
       if (clean) c.textOverrides[key] = clean;
       else delete c.textOverrides[key];
 
+      if (el.tagName === "A") {
+        c.linkOverrides = c.linkOverrides || {};
+        const cleanHref = (v.href || "").trim();
+        if (el.id === "driveExercisesLink") state.data.meta.driveExercisesUrl = cleanHref;
+        else if (el.id === "driveMotivationLink") state.data.meta.driveMotivationUrl = cleanHref;
+        if (cleanHref) c.linkOverrides[key] = cleanHref;
+        else delete c.linkOverrides[key];
+      }
+
       if (hasPlaceholder) {
         const phKey = linkedField.dataset.cmsPlaceholderKey;
         const cleanPh = (v.placeholder || "").trim();
         if (cleanPh) c.textOverrides[phKey] = cleanPh;
         else delete c.textOverrides[phKey];
       }
-      saveData("✅ הטקסט עודכן");
+      saveData("✅ עודכן ונשמר");
       applyCmsToDom();
     }
   });
@@ -5287,6 +5640,32 @@ function resolveEditableTarget(rawEl) {
         { icon: "📷", label: "החלף תמונת לוגו", primary: true, run: () => $("brandIconUploadInput")?.click() },
         { icon: "✏️", label: "ערוך שם, תת-כותרת ומוטו", run: () => openSiteStudio("identity") },
         { icon: "🎨", label: "ערוך צבעים ועיצוב האתר", run: () => openSiteStudio("theme") }
+      ]
+    };
+  }
+
+  // 1.4 שדה קלט (Placeholder) או רשימה נפתחת (<select>)
+  const phDirect = rawEl.closest("[data-cms-placeholder-key]");
+  if (phDirect) {
+    return {
+      el: phDirect,
+      title: "⌨️ שדה קלט (Placeholder)",
+      sub: phDirect.placeholder || phDirect.id,
+      actions: [
+        { icon: "✏️", label: "ערוך טקסט רמז בשדה", primary: true, run: () => openPlaceholderEditor(phDirect) },
+        { icon: "🎛️", label: "פתח סטודיו עריכת הכל", run: () => openSiteStudio("identity") }
+      ]
+    };
+  }
+  const selDirect = rawEl.closest("[data-cms-select-key]");
+  if (selDirect) {
+    return {
+      el: selDirect,
+      title: "📋 רשימה נפתחת",
+      sub: selDirect.options[selDirect.selectedIndex]?.textContent?.trim() || selDirect.id,
+      actions: [
+        { icon: "✏️", label: "ערוך את האפשרויות ברשימה", primary: true, run: () => openSelectOptionsEditor(selDirect) },
+        { icon: "🎛️", label: "פתח סטודיו עריכת הכל", run: () => openSiteStudio("identity") }
       ]
     };
   }
@@ -5960,7 +6339,8 @@ function initUniversalObjectEditor() {
   document.addEventListener("pointerdown", (e) => {
     if (!state.editMode) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    if (e.target.closest("input, textarea, select, .modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #cmsQuickMenu, #btnHeaderCmsMenu, #toastContainer")) return;
+    if (e.target.closest(".modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #cmsQuickMenu, #btnHeaderCmsMenu, #toastContainer")) return;
+    if (!document.body.classList.contains("cms-text-edit-mode") && e.target.closest("input, textarea, select")) return;
 
     cancelHold();
     startX = e.clientX;
@@ -6001,7 +6381,7 @@ function initUniversalObjectEditor() {
   // 2. קליק ימני במחשב במצב עריכה
   document.addEventListener("contextmenu", (e) => {
     if (!state.editMode) return;
-    if (e.target.closest("input, textarea, select, .modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #cmsQuickMenu, #btnHeaderCmsMenu")) return;
+    if (e.target.closest(".modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #cmsQuickMenu, #btnHeaderCmsMenu")) return;
     e.preventDefault();
     cancelHold();
     openCmsContextMenu(e.target, e.clientX, e.clientY);
@@ -6042,10 +6422,15 @@ function setEditMode(enabled) {
     $("btnQuickToggleLiveEdit").textContent = state.editMode ? "✅ שמור וצא מעריכה" : "🪄 מצב עריכה חי בדף";
   }
   closeCmsQuickMenu();
-  if (!state.editMode) closeCmsContextMenu();
-  if (state.editMode) {
+  $("editDockClickTextBtn")?.classList.toggle("btn-edit-active", state.editMode);
+  if (!state.editMode) {
+    closeCmsContextMenu();
+    document.querySelectorAll(".live-edit-pencil").forEach((p) => p.remove());
+    document.querySelectorAll("[data-live-editable]").forEach((e) => e.removeAttribute("data-live-editable"));
+  } else {
+    mountLiveEditPencils();
     updateAuthAndScopeUi();
-    showToast("✏️ מצב עריכה פעיל: לחיצה ארוכה (או קליק ימני במחשב) על כל אובייקט לפתיחת תפריט עריכה!");
+    showToast("✏️ מצב עריכה פעיל: לחץ על כל טקסט/כפתור/שדה/רשימה או לחיצה ארוכה על כל פאנל!");
   }
 }
 
@@ -6104,10 +6489,10 @@ function renderAll() {
 }
 
 function bindEvents() {
-  // Logo click -> Main Home Page (click + keyboard)
+ // Logo click -> Main Home Page (במצב עריכה פותח עריכת זהות ולוגו)
   const brandBtn = $("brandHomeBtn");
-  brandBtn.onclick = goToHomeMain;
-  brandBtn.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goToHomeMain(); } };
+  brandBtn.onclick = () => state.editMode ? openSiteStudio("identity") : goToHomeMain();
+  brandBtn.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); state.editMode ? openSiteStudio("identity") : goToHomeMain(); } };
 
   // Tabs (desktop + mobile bottom nav)
   document.querySelectorAll("[data-tab]").forEach((btn) => {
@@ -6205,16 +6590,19 @@ function bindEvents() {
     if (ok) closeModal("siteStudioModal");
   });
 
-  $("toggleClickTextEditBtn")?.addEventListener("click", () => {
+  const toggleClickTextHandler = () => {
     if (!state.editMode) setEditMode(true);
     const active = document.body.classList.toggle("cms-text-edit-mode");
-    $("toggleClickTextEditBtn").classList.toggle("btn-edit-active", active);
-    showToast(active ? "🎯 מצב עריכת טקסט חופשי פעיל — לחץ על כל כותרת מסומנת לעריכה" : "מצב עריכת טקסט חופשי כובה");
-  });
+    $("toggleClickTextEditBtn")?.classList.toggle("btn-edit-active", active);
+    $("editDockClickTextBtn")?.classList.toggle("btn-edit-active", active);
+    showToast(active ? "🎯 עריכה בלחיצה פעילה — לחץ על כל טקסט, כפתור, שדה או רשימה" : "🎯 עריכה בלחיצה כובתה (אפשר להשתמש בטפסים כרגיל)");
+  };
+  $("toggleClickTextEditBtn")?.addEventListener("click", toggleClickTextHandler);
+  $("editDockClickTextBtn")?.addEventListener("click", toggleClickTextHandler);
 
   document.addEventListener("click", (e) => {
     if (!state.editMode || !document.body.classList.contains("cms-text-edit-mode")) return;
-    if (e.target.closest(".modal-backdrop, #cmsContextBackdrop")) return;
+    if (e.target.closest(".modal-backdrop, #cmsContextBackdrop, #liveEditBanner, #floatingEditDock, #cmsQuickMenu, #btnHeaderCmsMenu, .live-edit-pencil, .edit-controls, .cms-inline-edit-btn, .banner-edit-btn, .tab-btn, .mnav-btn, .hscroll-btn, .filter-pill")) return;
 
     const bannerText = e.target.closest(".calm-banner .calm-banner-eyebrow, .calm-banner h2, .calm-banner p");
     if (bannerText) {
@@ -6225,9 +6613,24 @@ function bindEvents() {
       return;
     }
 
+    const phTarget = e.target.closest("[data-cms-placeholder-key]");
+    if (phTarget) {
+      e.preventDefault();
+      e.stopPropagation();
+      openPlaceholderEditor(phTarget);
+      return;
+    }
+
+    const selTarget = e.target.closest("[data-cms-select-key]");
+    if (selTarget) {
+      e.preventDefault();
+      e.stopPropagation();
+      openSelectOptionsEditor(selTarget);
+      return;
+    }
+
     const target = e.target.closest("[data-cms-text]");
     if (!target) return;
-    if (target.matches("button, a") || target.closest("button, a")) return;
     e.preventDefault();
     e.stopPropagation();
     openDirectTextOverrideEditor(target, "🎯 עריכת טקסט ישירה");
@@ -6503,8 +6906,24 @@ function bindEvents() {
     const wrap = $("videoFrameWrap");
     if (!wrap) return;
     if (currentVideoState.kind === "youtube") {
+      const ytId = currentVideoState.ytId;
       const domain = currentVideoState.useStandardDomain ? "https://www.youtube.com" : "https://www.youtube-nocookie.com";
-      wrap.innerHTML = `<iframe src="${domain}/embed/${encodeURIComponent(currentVideoState.ytId)}?autoplay=1&rel=0&iv_load_policy=3&cc_load_policy=0&fs=1&playsinline=1" title="${escapeHtml(currentVideoState.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+      const embedHtml = `<iframe src="${domain}/embed/${encodeURIComponent(ytId)}?autoplay=1&rel=0&iv_load_policy=3&cc_load_policy=0&fs=1&playsinline=1" title="${escapeHtml(currentVideoState.title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+      if (!currentVideoState.useStandardDomain) {
+        wrap.innerHTML = `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9be5cd;font-weight:700;">🛡️ טוען זרם וידאו נקי ללא פרסומות...</div>`;
+        fetchAdFreeYoutubeStream(ytId).then((stream) => {
+          if (!document.body.contains(wrap) || currentVideoState.ytId !== ytId || currentVideoState.useStandardDomain) return;
+          if (stream?.streamUrl) {
+            wrap.innerHTML = `<video src="${escapeHtml(stream.streamUrl)}" poster="${escapeHtml(stream.poster)}" controls autoplay playsinline></video>`;
+            const vEl = wrap.querySelector("video");
+            if (vEl) vEl.onerror = () => { wrap.innerHTML = embedHtml; };
+          } else {
+            wrap.innerHTML = embedHtml;
+          }
+        });
+      } else {
+        wrap.innerHTML = embedHtml;
+      }
     } else if (currentVideoState.kind === "direct") {
       wrap.innerHTML = `<video src="${escapeHtml(currentVideoState.directUrl)}" controls autoplay playsinline></video>`;
     }
