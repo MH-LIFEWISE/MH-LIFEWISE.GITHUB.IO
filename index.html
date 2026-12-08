@@ -22,17 +22,32 @@
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <!-- Admin Multi-Scope Bar (מוצג אך ורק למנהל האתר לאחר התחברות Google) -->
-  <div id="adminScopeBar" class="admin-scope-bar" hidden>
-    <div class="container admin-scope-inner">
-      <div class="admin-scope-pills">
-        <strong>👑 מצב אדמין:</strong>
-        <button type="button" class="scope-btn active" id="scopePersonalBtn">👤 האתר האישי שלי</button>
-        <button type="button" class="scope-btn" id="scopeGlobalBtn">🌐 ערוך אתר כללי לכולם</button>
-        <button type="button" class="scope-btn" id="scopeOtherUsersBtn">👥 ערוך למשתמש אחר</button>
-        <button type="button" class="scope-btn" id="openSiteStudioAdminBtn">🎛️ סטודיו עריכת הכל</button>
+  <!-- Quick Admin & CMS Popover Menu (נפתח מכפתור 🛠️ בכותרת — אפס גובה מבוזבז בראש הדף) -->
+  <div id="cmsQuickMenu" class="cms-quick-menu" hidden role="menu" aria-label="תפריט ניהול ועריכת האתר">
+    <div class="cms-quick-head">
+      <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+        <span id="cmsQuickDot" class="sync-dot cloud"></span>
+        <strong id="cmsQuickTitle" style="font-size:0.86rem;">👑 ניהול האתר (ענן)</strong>
       </div>
-      <span id="adminActiveScopeHint" style="font-size:0.77rem;opacity:0.9;">עורך כעת: המרחב האישי שלך</span>
+      <span id="cmsQuickStatusLabel" style="font-size:0.74rem;color:var(--text-muted);white-space:nowrap;">מסונכרן לענן ✓</span>
+    </div>
+    <div class="cms-quick-actions">
+      <button type="button" id="btnQuickToggleLiveEdit" class="cms-ctx-btn is-primary">🪄 מצב עריכה חי בדף</button>
+      <button type="button" id="openSiteStudioAdminBtn" class="cms-ctx-btn">🎛️ סטודיו עריכת הכל</button>
+
+      <div id="cmsQuickAdminSection" hidden>
+        <div class="cms-ctx-sep"></div>
+        <div id="adminActiveScopeHint" class="cms-quick-scope-hint">👤 עורך כעת: המרחב האישי שלך</div>
+        <button type="button" class="cms-ctx-btn is-primary" id="scopePersonalBtn">👤 האתר האישי שלי</button>
+        <button type="button" class="cms-ctx-btn" id="scopeGlobalBtn">🌐 ערוך אתר כללי לכולם</button>
+        <button type="button" class="cms-ctx-btn" id="scopeOtherUsersBtn">👥 ערוך למשתמש אחר</button>
+      </div>
+
+      <div class="cms-ctx-sep"></div>
+      <button type="button" id="btnQuickCmsBanners" class="cms-ctx-btn">🖼️ באנרים וכותרות</button>
+      <button type="button" id="btnQuickCmsNav" class="cms-ctx-btn">🧭 לשוניות, כלים ומצבים</button>
+      <button type="button" id="btnQuickCmsTheme" class="cms-ctx-btn">🎨 צבעים, פריסה ו-CSS חי</button>
+      <button type="button" id="btnQuickCmsFirebase" class="cms-ctx-btn">🔥 Firebase וקוד חי</button>
     </div>
   </div>
 
@@ -69,6 +84,7 @@
             <button type="button" id="openCloudModalBtn" class="btn btn-sm" title="ענן, גיבוי והגדרות">☁️ גיבוי וענן</button>
           </div>
 
+          <button type="button" id="btnHeaderCmsMenu" class="btn btn-icon cms-admin-btn" hidden title="ניהול ועריכת האתר (CMS)" aria-label="ניהול ועריכת האתר">🛠️</button>
           <button type="button" id="headerAccountBtn" class="user-chip" title="התחברות עם Google / ניהול חשבון">
             <img id="headerUserAvatar" src="" alt="" hidden>
             <span id="headerAccountLabel">🔐 התחבר</span>
