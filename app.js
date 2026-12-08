@@ -362,6 +362,8 @@ function updateCloudSyncUi(status, errMsg = "") {
 
   const dot = $("syncDot");
   const lbl = $("syncLabel");
+  const qDot = $("cmsQuickDot");
+  const qLbl = $("cmsQuickStatusLabel");
   const liveBadge = $("liveEditSyncBadge");
   const dockSync = $("editDockSyncStatus");
   const studioStatus = $("studioSaveStatus");
@@ -370,29 +372,37 @@ function updateCloudSyncUi(status, errMsg = "") {
     ? "🌐 אתר כללי"
     : state.editScope.type === "other"
       ? `👥 ${state.editScope.label}`
-      : "מסונכרן ✓";
+      : "מסונכרן לענן ✓";
 
   if (!state.fb.user) {
     if (dot) dot.className = "sync-dot";
     if (lbl) lbl.textContent = "תצוגת אורח";
+    if (qDot) qDot.className = "sync-dot";
+    if (qLbl) qLbl.textContent = "שמירה מקומית ✓";
     return;
   }
 
   if (status === "saving" || status === "dirty") {
     if (dot) dot.className = "sync-dot saving";
     if (lbl) lbl.textContent = "שומר בענן...";
+    if (qDot) qDot.className = "sync-dot saving";
+    if (qLbl) qLbl.textContent = "שומר בענן...";
     if (liveBadge) { liveBadge.textContent = "⏳ שומר בענן..."; liveBadge.className = "tag-pill warm"; }
     if (dockSync) { dockSync.textContent = "⏳ שומר בענן..."; dockSync.className = "edit-dock-sync is-saving"; }
     if (studioStatus) { studioStatus.textContent = "⏳ שומר בענן..."; studioStatus.style.color = "var(--warm)"; }
   } else if (status === "error") {
     if (dot) dot.className = "sync-dot error";
     if (lbl) lbl.textContent = "שגיאת שמירה!";
+    if (qDot) qDot.className = "sync-dot error";
+    if (qLbl) qLbl.textContent = "שגיאת שמירה!";
     if (liveBadge) { liveBadge.textContent = "❌ שגיאת שמירה בענן"; liveBadge.className = "tag-pill danger"; }
     if (dockSync) { dockSync.textContent = "❌ לא נשמר בענן!"; dockSync.className = "edit-dock-sync is-error"; }
     if (studioStatus) { studioStatus.textContent = `❌ שגיאת שמירה: ${state.cloudLastError || "בדוק הרשאות/חיבור"}`; studioStatus.style.color = "var(--danger)"; }
   } else {
     if (dot) dot.className = "sync-dot cloud";
     if (lbl) lbl.textContent = scopeShort;
+    if (qDot) qDot.className = "sync-dot cloud";
+    if (qLbl) qLbl.textContent = scopeShort;
     if (liveBadge) { liveBadge.textContent = "☁️ נשמר בענן ✓"; liveBadge.className = "tag-pill"; }
     if (dockSync) { dockSync.textContent = "☁️ נשמר בענן ✓"; dockSync.className = "edit-dock-sync"; }
     if (studioStatus && !studioHasUnsaved) { studioStatus.textContent = "☁️ כל השינויים נשמרו בענן ✓"; studioStatus.style.color = "var(--accent)"; }
@@ -596,8 +606,7 @@ function initAutoHideHeader() {
 
   const onScrollFrame = () => {
     ticking = false;
-    if (document.querySelector(".modal-backdrop.open")) return;
-
+    if (document.querySelector(".modal-backdrop.open") || ($("cmsQuickMenu") && !$("cmsQuickMenu").hidden)) return;
     const y = Math.max(0, window.scrollY || 0);
     const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
     const headerHeight = header.offsetHeight || 76;
@@ -4858,6 +4867,10 @@ async function openAdminUsersModal() {
   }
 }
 
+function closeCmsQuickMenu() {
+  if ($("cmsQuickMenu")) $("cmsQuickMenu").hidden = true;
+}
+
 function updateAuthAndScopeUi() {
   const user = state.fb.user;
   const dot = $("syncDot");
@@ -4865,16 +4878,26 @@ function updateAuthAndScopeUi() {
   const avatar = $("headerUserAvatar");
   const accLbl = $("headerAccountLabel");
 
-  // Admin Bar
-  $("adminScopeBar").hidden = !state.isAdmin;
+  // Compact Header CMS Button & Popover Menu
+  const canUseCms = canEditNow();
+  if ($("btnHeaderCmsMenu")) $("btnHeaderCmsMenu").hidden = !canUseCms;
+  if (!canUseCms) closeCmsQuickMenu();
+  if ($("cmsQuickTitle")) {
+    $("cmsQuickTitle").textContent = state.isAdmin
+      ? "👑 ניהול האתר (ענן)"
+      : user ? "🛠️ עריכת האתר (ענן)" : "🛠️ עריכת האתר (מקומי)";
+  }
+  if ($("cmsQuickAdminSection")) $("cmsQuickAdminSection").hidden = !state.isAdmin;
   if (state.isAdmin) {
-    $("scopePersonalBtn").classList.toggle("active", state.editScope.type === "personal");
-    $("scopeGlobalBtn").classList.toggle("warn-active", state.editScope.type === "global");
-    $("scopeOtherUsersBtn").classList.toggle("warn-active", state.editScope.type === "other");
-    $("adminActiveScopeHint").textContent =
-      state.editScope.type === "global" ? "🌐 עורך כעת: האתר הכללי שרואים כולם!"
-      : state.editScope.type === "other" ? `👥 עורך כעת עבור: ${state.editScope.label}`
-      : "👤 עורך כעת: המרחב האישי שלך";
+    $("scopePersonalBtn")?.classList.toggle("is-primary", state.editScope.type === "personal");
+    $("scopeGlobalBtn")?.classList.toggle("is-warn-active", state.editScope.type === "global");
+    $("scopeOtherUsersBtn")?.classList.toggle("is-warn-active", state.editScope.type === "other");
+    if ($("adminActiveScopeHint")) {
+      $("adminActiveScopeHint").textContent =
+        state.editScope.type === "global" ? "🌐 עורך כעת: האתר הכללי שרואים כולם!"
+        : state.editScope.type === "other" ? `👥 עורך כעת עבור: ${state.editScope.label}`
+        : "👤 עורך כעת: המרחב האישי שלך";
+    }
   }
 
   // Live Edit Banner Text
@@ -5042,7 +5065,12 @@ function initAppBackNavigation() {
     clearTimeout(backRearmTimer);
     backExitArmedUntil = 0;
 
-    // 1) סגירת חלוניות פתוחות לפי סדר עדיפות
+    // 1) סגירת תפריט הניהול וחלוניות פתוחות לפי סדר עדיפות
+    if ($("cmsQuickMenu") && !$("cmsQuickMenu").hidden) {
+      closeCmsQuickMenu();
+      keepBackGuardAliveIfRoot();
+      return;
+    }
     const legalEl = $("legalNoticeModal");
     if (legalEl?.classList.contains("open")) {
       if (localStorage.getItem(STORAGE_LEGAL_ACK_KEY) === "1") {
@@ -5121,6 +5149,7 @@ function goToHomeMain() {
 }
 
 function switchTab(tab, { preserveScroll = false, fromBack = false, skipHistory = false } = {}) {
+  closeCmsQuickMenu();
   const tabChanged = tab !== state.activeTab;
   if (tabChanged) stopAllInlineVideos();
 
@@ -5240,7 +5269,7 @@ function openDirectTextOverrideEditor(el, title = "✏️ עריכת טקסט") 
 }
 
 function resolveEditableTarget(rawEl) {
-  if (!rawEl || rawEl.closest(".modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #adminScopeBar, #toastContainer, #scroll-dock, #restTimerDock")) {
+  if (!rawEl || rawEl.closest(".modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #cmsQuickMenu, #btnHeaderCmsMenu, #toastContainer, #scroll-dock, #restTimerDock")) {
     return null;
   }
 
@@ -5931,7 +5960,7 @@ function initUniversalObjectEditor() {
   document.addEventListener("pointerdown", (e) => {
     if (!state.editMode) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    if (e.target.closest("input, textarea, select, .modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #adminScopeBar, #toastContainer")) return;
+    if (e.target.closest("input, textarea, select, .modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #cmsQuickMenu, #btnHeaderCmsMenu, #toastContainer")) return;
 
     cancelHold();
     startX = e.clientX;
@@ -5972,7 +6001,7 @@ function initUniversalObjectEditor() {
   // 2. קליק ימני במחשב במצב עריכה
   document.addEventListener("contextmenu", (e) => {
     if (!state.editMode) return;
-    if (e.target.closest("input, textarea, select, .modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #adminScopeBar")) return;
+    if (e.target.closest("input, textarea, select, .modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #cmsQuickMenu, #btnHeaderCmsMenu")) return;
     e.preventDefault();
     cancelHold();
     openCmsContextMenu(e.target, e.clientX, e.clientY);
@@ -6008,6 +6037,11 @@ function setEditMode(enabled) {
     btn.classList.toggle("btn-edit-active", state.editMode);
     btn.textContent = state.editMode ? "✅ שמור וצא" : "✏️ עריכה חיה";
   });
+  $("btnHeaderCmsMenu")?.classList.toggle("is-editing", state.editMode);
+  if ($("btnQuickToggleLiveEdit")) {
+    $("btnQuickToggleLiveEdit").textContent = state.editMode ? "✅ שמור וצא מעריכה" : "🪄 מצב עריכה חי בדף";
+  }
+  closeCmsQuickMenu();
   if (!state.editMode) closeCmsContextMenu();
   if (state.editMode) {
     updateAuthAndScopeUi();
@@ -6093,23 +6127,41 @@ function bindEvents() {
   $("modalGoogleLoginBtn").onclick = triggerGoogleLogin;
   $("cloudLoginBtn").onclick = triggerGoogleLogin;
 
+  // Compact Header CMS Popover Menu
+  $("btnHeaderCmsMenu")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const menu = $("cmsQuickMenu");
+    if (!menu) return;
+    menu.hidden = !menu.hidden;
+    if (!menu.hidden) resetHeaderVisibilityFn();
+  });
+  document.addEventListener("click", (e) => {
+    const menu = $("cmsQuickMenu");
+    if (menu && !menu.hidden && !e.target.closest("#cmsQuickMenu, #btnHeaderCmsMenu")) {
+      closeCmsQuickMenu();
+    }
+  });
+
   $("scopePersonalBtn").onclick = async () => {
     if (!state.fb.user) return;
+    closeCmsQuickMenu();
     await switchEditScope({ type: "personal", uid: state.fb.user.uid, label: state.fb.user.displayName || state.fb.user.email });
     if ($("siteStudioModal")?.classList.contains("open")) renderSiteStudioTab(activeStudioTab);
   };
   $("scopeGlobalBtn").onclick = async () => {
     if (!state.isAdmin) return;
+    closeCmsQuickMenu();
     await switchEditScope({ type: "global", uid: null, label: "האתר הכללי" });
     if ($("siteStudioModal")?.classList.contains("open")) renderSiteStudioTab(activeStudioTab);
   };
-  $("scopeOtherUsersBtn").onclick = openAdminUsersModal;
+  $("scopeOtherUsersBtn").onclick = () => { closeCmsQuickMenu(); openAdminUsersModal(); };
   $("refreshAdminUsersBtn").onclick = openAdminUsersModal;
 
-  // Edit mode (desktop + mobile + floating edit dock)
-  const toggleEditSmart = () => state.editMode ? finishEditModeAndSave() : setEditMode(true);
+  // Edit mode (desktop + mobile + header popover + floating edit dock)
+  const toggleEditSmart = () => { closeCmsQuickMenu(); return state.editMode ? finishEditModeAndSave() : setEditMode(true); };
   $("toggleEditModeBtn").onclick = toggleEditSmart;
   $("mToggleEditBtn").onclick = toggleEditSmart;
+  $("btnQuickToggleLiveEdit")?.addEventListener("click", toggleEditSmart);
   $("exitEditModeBtn").onclick = finishEditModeAndSave;
   $("discardEditModeBtn")?.addEventListener("click", discardEditModeAndExit);
   $("editDockSaveExitBtn")?.addEventListener("click", finishEditModeAndSave);
@@ -6117,9 +6169,13 @@ function bindEvents() {
   $("editDockSaveNowBtn")?.addEventListener("click", () => flushCloudSaveNow(true));
   $("editDockStudioBtn")?.addEventListener("click", () => openSiteStudio("identity"));
 
-  // Full Site CMS Studio & Click-to-Edit Text Controls
+  // Full Site CMS Studio & Quick Shortcuts
   $("openSiteStudioBtn")?.addEventListener("click", () => openSiteStudio("identity"));
-  $("openSiteStudioAdminBtn")?.addEventListener("click", () => openSiteStudio("identity"));
+  $("openSiteStudioAdminBtn")?.addEventListener("click", () => { closeCmsQuickMenu(); openSiteStudio("identity"); });
+  $("btnQuickCmsBanners")?.addEventListener("click", () => { closeCmsQuickMenu(); openSiteStudio("banners"); });
+  $("btnQuickCmsNav")?.addEventListener("click", () => { closeCmsQuickMenu(); openSiteStudio("nav"); });
+  $("btnQuickCmsTheme")?.addEventListener("click", () => { closeCmsQuickMenu(); openSiteStudio("theme"); });
+  $("btnQuickCmsFirebase")?.addEventListener("click", () => { closeCmsQuickMenu(); openSiteStudio("firebase"); });
   $("editSiteMetaBtn")?.addEventListener("click", () => openSiteStudio("identity"));
 
   $("studioQuickGlobalBtn")?.addEventListener("click", async () => {
@@ -6409,6 +6465,10 @@ function bindEvents() {
   });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
+    if ($("cmsQuickMenu") && !$("cmsQuickMenu").hidden) {
+      closeCmsQuickMenu();
+      return;
+    }
     if ($("cmsContextBackdrop") && !$("cmsContextBackdrop").hidden) {
       closeCmsContextMenu();
       return;
