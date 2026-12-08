@@ -1,5 +1,19 @@
-// MH-LIFEWISE Service Worker v4.1 — Instant Update, Offline Ready & Auth-Safe
-const CACHE_NAME = 'MH-LIFE-OS-v4.1';
+// MH-LIFEWISE Service Worker v4.2 — Full CMS, Ad-Free Video Shield, Instant Update & Auth-Safe
+const CACHE_NAME = 'MH-LIFE-OS-v4.2';
+
+const AD_BLOCK_HOSTS = [
+  'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
+  'adservice.google.com', 'imasdk.googleapis.com', '2mdn.net',
+  'taboola.com', 'outbrain.com', 'criteo.com', 'adnxs.com',
+  'pubmatic.com', 'rubiconproject.com', 'amazon-adsystem.com', 'moatads.com'
+];
+
+function isBlockedAdUrl(url) {
+  const host = url.hostname.toLowerCase();
+  if (AD_BLOCK_HOSTS.some((h) => host === h || host.endsWith('.' + h))) return true;
+  if (host.includes('youtube') && (/\/pagead\//i.test(url.pathname) || /\/api\/stats\/ads/i.test(url.pathname))) return true;
+  return false;
+}
 
 const CORE_ASSETS = [
   './',
@@ -43,6 +57,10 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
+  if (isBlockedAdUrl(url)) {
+    event.respondWith(new Response(null, { status: 204, statusText: 'Blocked by LifeWise AdShield' }));
+    return;
+  }
   if (url.origin !== self.location.origin || url.pathname.includes('/__/')) return;
 
   event.respondWith(
