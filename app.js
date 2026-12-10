@@ -9,6 +9,7 @@ const STORAGE_LEGAL_ACK_KEY = "MH-LIFEWISE_legal_ack_v1";
 const STORAGE_ADMIN_KNOWN_KEY = "MH-LIFEWISE_admin_known_v1";
 const STORAGE_ADMIN_SCOPE_KEY = "MH-LIFEWISE_admin_scope_v1";
 const STORAGE_DIRTY_PREFIX = "MH-LIFEWISE_dirty_";
+const STORAGE_VAULT_DIRTY_KEY = "MH-LIFEWISE_vault_dirty_v1";
 
 const $ = (id) => document.getElementById(id);
 
@@ -180,7 +181,7 @@ const state = {
   restLeftSec: 0,
   restIntervalId: null,
   // Firebase Cloud
-  fb: { app: null, auth: null, db: null, user: null, unsubGlobal: null, unsubDoc: null, mod: null, readyPromise: null, initError: "" },
+  fb: { app: null, auth: null, db: null, user: null, unsubGlobal: null, unsubDoc: null, unsubVault: null, vaultLoaded: false, vaultSaveTimer: null, mod: null, readyPromise: null, initError: "" },
   cloudSaveTimer: null,
   cloudSyncStatus: "idle", // idle | dirty | saving | saved | error
   cloudLastError: "",
@@ -297,6 +298,7 @@ function mergeWithDefaults(parsed) {
     });
   });
 
+  delete merged._personalBackup;
   return merged;
 }
 
@@ -332,7 +334,8 @@ function loadLocalUi() {
       activeWorkoutId: raw.activeWorkoutId || "w-longevity-express",
       activeRecipeMeal: raw.activeRecipeMeal || "הכל",
       calorieDate: isSameDay && raw.calorieDate ? raw.calorieDate : today,
-      scrollY: Math.max(0, Number(raw.scrollY) || 0)
+      scrollY: Math.max(0, Number(raw.scrollY) || 0),
+      updatedAt: raw.updatedAt || ""
     };
   } catch {
     return {
@@ -344,13 +347,16 @@ function loadLocalUi() {
       activeWorkoutId: "w-longevity-express",
       activeRecipeMeal: "הכל",
       calorieDate: today,
-      scrollY: 0
+      scrollY: 0,
+      updatedAt: ""
     };
   }
 }
 
-function saveUi() {
+function saveUi({ syncCloud = true } = {}) {
+  if (syncCloud) state.ui.updatedAt = new Date().toISOString();
   try { localStorage.setItem(STORAGE_UI_KEY, JSON.stringify(state.ui)); } catch (_) {}
+  if (syncCloud && state.fb.user) schedulePrivateVaultSave();
 }
 
 function tryRestoreSavedScroll() {
@@ -2243,11 +2249,176 @@ function getAiCfg() {
       provider: raw.provider || "auto",
       gemini: String(raw.gemini || "").trim(),
       groq: String(raw.groq || "").trim(),
-      openrouter: String(raw.openrouter || "").trim()
+      openrouter: String(raw.openrouter || "").trim(),
+      updatedAt: raw.updatedAt || ""
     };
   } catch {
-    return { provider: "auto", gemini: "", groq: "", openrouter: "" };
+    return { provider: "auto", gemini: "", groq: "", openrouter: "", updatedAt: "" };
   }
+}
+
+function mergeAiCfgPreserveKeys(localCfg, cloudCfg) {
+  const l = localCfg || {};
+  const c = cloudCfg || {};
+  const lTs = l.updatedAt || "";
+  const cTs = c.updatedAt || "";
+  const preferCloud = Boolean(cTs && (!lTs || cTs >= lTs));
+  const pick = (k) => {
+    const cv = String(c[k] || "").trim();
+    const lv = String(l[k] || "").trim();
+    return preferCloud ? (cv || lv) : (lv || cv);
+  };
+  return {
+    provider: (preferCloud ? c.provider : l.provider) || c.provider || l.provider || "auto",
+    gemini: pick("gemini"),
+    groq: pick("groq"),
+    openrouter: pick("openrouter"),
+    updatedAt: preferCloud ? cTs : (lTs || cTs || "")
+  };
+}
+
+function setVaultDirty(isDirty) {
+  try {
+    if (isDirty) localStorage.setItem(STORAGE_VAULT_DIRTY_KEY, new Date().toISOString());
+    else localStorage.removeItem(STORAGE_VAULT_DIRTY_KEY);
+  } catch (_) {}
+}
+
+function isVaultDirty() {
+  try { return Boolean(localStorage.getItem(STORAGE_VAULT_DIRTY_KEY)); } catch { return false; }
+}
+
+function buildUiPrefsPayload() {
+  return {
+    waterDate: state.ui.waterDate || todayIso(),
+    waterCups: Number(state.ui.waterCups || 0),
+    lastDailyResetDate: state.ui.lastDailyResetDate || "",
+    lastTab: state.ui.lastTab || state.activeTab || "today",
+    activeGuideCat: state.ui.activeGuideCat || "הכל",
+    activeWorkoutId: state.ui.activeWorkoutId || "w-longevity-express",
+    activeRecipeMeal: state.ui.activeRecipeMeal || "הכל",
+    calorieDate: state.ui.calorieDate || todayIso(),
+    theme: document.body.classList.contains("light-mode") ? "light" : "dark",
+    legalAck: localStorage.getItem(STORAGE_LEGAL_ACK_KEY) === "1",
+    updatedAt: state.ui.updatedAt || new Date().toISOString()
+  };
+}
+
+function schedulePrivateVaultSave() {
+  if (!state.fb.user || !state.fb.db || !state.fb.mod) return;
+  setVaultDirty(true);
+  clearTimeout(state.fb.vaultSaveTimer);
+  state.fb.vaultSaveTimer = setTimeout(() => pushPrivateVaultToCloud(false, false), 1100);
+}
+
+async function pushPrivateVaultToCloud(showMsg = false, forceExplicit = false) {
+  if (!state.fb.user || !state.fb.db || !state.fb.mod) return false;
+  if (!state.fb.vaultLoaded && !forceExplicit) {
+    setVaultDirty(true);
+    return false;
+  }
+  clearTimeout(state.fb.vaultSaveTimer);
+  state.fb.vaultSaveTimer = null;
+  if (!navigator.onLine) {
+    setVaultDirty(true);
+    return false;
+  }
+  try {
+    const { doc, setDoc } = state.fb.mod.fsMod;
+    const ref = doc(state.fb.db, "lifeOsUsers", state.fb.user.uid, "private", "vault");
+    await setDoc(ref, {
+      aiCfg: getAiCfg(),
+      uiPrefs: buildUiPrefsPayload(),
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
+    setVaultDirty(false);
+    if (showMsg) showToast("☁️ מפתחות ה-AI וההעדפות האישיות נשמרו בענן בהצלחה ✓");
+    return true;
+  } catch (err) {
+    setVaultDirty(true);
+    if (showMsg) {
+      showToast(
+        err?.code === "permission-denied"
+          ? "⚠️ שמירת הכספת הפרטית נחסמה — פרסם את firestore.rules המעודכן ב-Firebase Console."
+          : `❌ שמירת מפתחות בענן נכשלה: ${err?.message || err}`,
+        true
+      );
+    }
+    return false;
+  }
+}
+
+function startPrivateVaultSync(uid) {
+  if (!state.fb.db || !state.fb.mod || !uid) return;
+  if (state.fb.unsubVault) { state.fb.unsubVault(); state.fb.unsubVault = null; }
+  state.fb.vaultLoaded = false;
+
+  const { doc, onSnapshot } = state.fb.mod.fsMod;
+  const ref = doc(state.fb.db, "lifeOsUsers", uid, "private", "vault");
+
+  state.fb.unsubVault = onSnapshot(ref, (snap) => {
+    if (snap.metadata.hasPendingWrites) return;
+    const localAi = getAiCfg();
+
+    if (snap.exists()) {
+      const remote = snap.data() || {};
+      const remoteAi = remote.aiCfg || {};
+      const mergedAi = mergeAiCfgPreserveKeys(localAi, remoteAi);
+      const aiNeedsPush = ["gemini", "groq", "openrouter", "provider"].some(
+        (k) => String(mergedAi[k] || "") !== String(remoteAi[k] || "")
+      );
+      try { localStorage.setItem(STORAGE_AI_KEY, JSON.stringify(mergedAi)); } catch (_) {}
+      populateAiCfgUi();
+
+      const rUi = remote.uiPrefs || {};
+      const localUiTs = state.ui.updatedAt || "";
+      const remoteUiTs = rUi.updatedAt || "";
+      let uiNeedsPush = isVaultDirty() && localUiTs > remoteUiTs;
+
+      if (remoteUiTs && (!localUiTs || remoteUiTs >= localUiTs) && !uiNeedsPush) {
+        const today = todayIso();
+        const prevCat = state.activeGuideCat;
+        const prevWk = state.activeWorkoutId;
+        const prevMeal = state.activeRecipeMeal;
+        const prevCalDate = state.calorieDate;
+
+        if (rUi.waterDate === today && rUi.waterCups !== undefined) {
+          state.ui.waterDate = today;
+          state.ui.waterCups = Number(rUi.waterCups || 0);
+        }
+        if (rUi.lastDailyResetDate) state.ui.lastDailyResetDate = rUi.lastDailyResetDate;
+        if (rUi.activeGuideCat) { state.ui.activeGuideCat = rUi.activeGuideCat; state.activeGuideCat = rUi.activeGuideCat; }
+        if (rUi.activeWorkoutId) { state.ui.activeWorkoutId = rUi.activeWorkoutId; state.activeWorkoutId = rUi.activeWorkoutId; }
+        if (rUi.activeRecipeMeal) { state.ui.activeRecipeMeal = rUi.activeRecipeMeal; state.activeRecipeMeal = rUi.activeRecipeMeal; }
+        if (rUi.calorieDate && rUi.waterDate === today) { state.ui.calorieDate = rUi.calorieDate; state.calorieDate = rUi.calorieDate; }
+        state.ui.updatedAt = remoteUiTs;
+        saveUi({ syncCloud: false });
+
+        if (rUi.theme === "light" || rUi.theme === "dark") {
+          applyTheme(rUi.theme === "light", { skipCloud: true });
+        }
+        if (rUi.legalAck) {
+          try { localStorage.setItem(STORAGE_LEGAL_ACK_KEY, "1"); } catch (_) {}
+          closeModal("legalNoticeModal", { skipHistoryBack: true });
+        }
+
+        renderWaterWidget();
+        if (prevCat !== state.activeGuideCat) renderGuides();
+        if (prevWk !== state.activeWorkoutId) renderFitness();
+        if (prevMeal !== state.activeRecipeMeal || prevCalDate !== state.calorieDate) renderNutrition();
+      } else if (localUiTs > remoteUiTs) {
+        uiNeedsPush = true;
+      }
+
+      state.fb.vaultLoaded = true;
+      if (aiNeedsPush || uiNeedsPush) pushPrivateVaultToCloud(false, true);
+    } else {
+      state.fb.vaultLoaded = true;
+      pushPrivateVaultToCloud(false, true);
+    }
+  }, (err) => {
+    console.warn("Private vault sync error:", err);
+  });
 }
 
 function populateAiCfgUi() {
@@ -2263,7 +2434,8 @@ function saveAiCfgFromUi() {
     provider: $("aiProviderSelect")?.value || "auto",
     gemini: ($("aiKeyGemini")?.value || "").replace(/\s+/g, ""),
     groq: ($("aiKeyGroq")?.value || "").replace(/\s+/g, ""),
-    openrouter: ($("aiKeyOpenRouter")?.value || "").replace(/\s+/g, "")
+    openrouter: ($("aiKeyOpenRouter")?.value || "").replace(/\s+/g, ""),
+    updatedAt: new Date().toISOString()
   };
   localStorage.setItem(STORAGE_AI_KEY, JSON.stringify(cfg));
   return cfg;
@@ -4396,7 +4568,7 @@ function renderSiteStudioTab(tab) {
       const cond = list.length
         ? list.map((e) => `        request.auth.token.email == "${e}"`).join(" ||\n")
         : '        request.auth.token.email == "meirhadad74@gmail.com"';
-      return `rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    function isSignedIn() {\n      return request.auth != null;\n    }\n\n    function isAdmin() {\n      return isSignedIn() && (\n${cond}\n      );\n    }\n\n    match /lifeOsGlobal/{docId} {\n      allow read: if true;\n      allow write: if isAdmin();\n    }\n\n    match /lifeOsUsers/{uid} {\n      allow read, write: if isSignedIn() && (request.auth.uid == uid || isAdmin());\n    }\n  }\n}`;
+      return `rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    function isSignedIn() {\n      return request.auth != null;\n    }\n\n    function isAdmin() {\n      return isSignedIn() && request.auth.token.email_verified == true && (\n${cond}\n      );\n    }\n\n    match /lifeOsGlobal/{docId} {\n      allow read: if true;\n      allow write: if isAdmin();\n    }\n\n    match /lifeOsUsers/{uid} {\n      allow read, write: if isSignedIn() && (request.auth.uid == uid || isAdmin());\n      match /private/{docId} {\n        allow read, write: if isSignedIn() && request.auth.uid == uid;\n      }\n    }\n\n    match /{document=**} {\n      allow read, write: if false;\n    }\n  }\n}`;
     };
 
     body.innerHTML = `
@@ -4684,7 +4856,14 @@ function compressImage(file, maxW = 900, quality = 0.72) {
 }
 
 function exportJson() {
-  const blob = new Blob([JSON.stringify(state.data, null, 2)], { type: "application/json;charset=utf-8" });
+  const payload = {
+    ...deepClone(state.data),
+    _personalBackup: {
+      aiCfg: getAiCfg(),
+      uiPrefs: buildUiPrefsPayload()
+    }
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `MH-LIFEWISE-Backup-${todayIso()}.json`;
@@ -4798,6 +4977,8 @@ async function initFirebaseCloud() {
       state.fb.user = user;
       state.isAdmin = Boolean(user && isAdminEmail(user.email));
       if (state.fb.unsubDoc) { state.fb.unsubDoc(); state.fb.unsubDoc = null; }
+      if (state.fb.unsubVault) { state.fb.unsubVault(); state.fb.unsubVault = null; }
+      state.fb.vaultLoaded = false;
 
       if (user) {
         closeModal("authRequiredModal", { skipHistoryBack: true });
@@ -4812,6 +4993,7 @@ async function initFirebaseCloud() {
           } catch (_) {}
           closeModal("legalNoticeModal", { skipHistoryBack: true });
         }
+        startPrivateVaultSync(user.uid);
         await switchEditScope(initialScope);
         if (state.pendingPostLoginEdit) {
           state.pendingPostLoginEdit = false;
@@ -6468,10 +6650,14 @@ async function discardEditModeAndExit() {
   showToast("↩️ יצאת ללא שמירה — האתר חזר בדיוק למצב שלפני העריכה");
 }
 
-function applyTheme(isLight) {
+function applyTheme(isLight, { skipCloud = false } = {}) {
   document.body.classList.toggle("light-mode", isLight);
   $("themeToggleBtn").textContent = isLight ? "🌙" : "☀️";
   localStorage.setItem(STORAGE_THEME_KEY, isLight ? "light" : "dark");
+  if (!skipCloud && state.fb.user) {
+    state.ui.updatedAt = new Date().toISOString();
+    saveUi({ syncCloud: true });
+  }
 }
 
 function renderAll() {
@@ -6501,7 +6687,7 @@ function bindEvents() {
 
   // Theme
   const savedTheme = localStorage.getItem(STORAGE_THEME_KEY);
-  applyTheme(savedTheme === "light");
+  applyTheme(savedTheme === "light", { skipCloud: true });
   $("themeToggleBtn").onclick = () => applyTheme(!document.body.classList.contains("light-mode"));
 
   // Account & Admin Scope controls
@@ -6784,9 +6970,13 @@ function bindEvents() {
     }
   };
 
-  $("aiSaveCfgBtn").onclick = () => {
+  $("aiSaveCfgBtn").onclick = async () => {
     saveAiCfgFromUi();
-    showToast("✅ הגדרות ומפתחות AI נשמרו בדפדפן");
+    if (state.fb.user) {
+      await pushPrivateVaultToCloud(true, true);
+    } else {
+      showToast("✅ מפתחות ה-AI נשמרו מקומית (התחבר ל-Google לסנכרון אוטומטי לענן)");
+    }
   };
   $("aiTestCfgBtn").onclick = async () => {
     saveAiCfgFromUi();
@@ -6892,6 +7082,7 @@ function bindEvents() {
   $("legalCloseXBtn")?.addEventListener("click", () => closeModal("legalNoticeModal"));
   $("legalAcceptBtn")?.addEventListener("click", () => {
     try { localStorage.setItem(STORAGE_LEGAL_ACK_KEY, "1"); } catch (_) {}
+    if (state.fb.user) schedulePrivateVaultSave();
     closeModal("legalNoticeModal");
   });
   $("legalAdminLoginBtn")?.addEventListener("click", () => {
@@ -6976,7 +7167,8 @@ function bindEvents() {
     updateAuthAndScopeUi();
     if (state.fb.user) {
       pushToCloudNow(false);
-      showToast("🌐 החיבור חזר — מסנכרן לענן ✓");
+      if (isVaultDirty()) pushPrivateVaultToCloud(false, false);
+      showToast("🌐 החיבור חזר — מסנכרן הכל לענן ✓");
     }
   });
 
@@ -6998,8 +7190,25 @@ function bindEvents() {
     try {
       const parsed = JSON.parse(await file.text());
       if (!parsed.dailyPhases || !parsed.guides) throw new Error("קובץ לא תואם ל-MH-LIFEWISE");
+      const pb = parsed._personalBackup;
+      delete parsed._personalBackup;
+      if (pb?.aiCfg && typeof pb.aiCfg === "object") {
+        const restoredAi = mergeAiCfgPreserveKeys(getAiCfg(), { ...pb.aiCfg, updatedAt: new Date().toISOString() });
+        localStorage.setItem(STORAGE_AI_KEY, JSON.stringify(restoredAi));
+        populateAiCfgUi();
+      }
+      if (pb?.uiPrefs && typeof pb.uiPrefs === "object") {
+        if (pb.uiPrefs.theme === "light" || pb.uiPrefs.theme === "dark") applyTheme(pb.uiPrefs.theme === "light", { skipCloud: true });
+        if (pb.uiPrefs.waterDate === todayIso() && pb.uiPrefs.waterCups !== undefined) {
+          state.ui.waterDate = todayIso();
+          state.ui.waterCups = Number(pb.uiPrefs.waterCups || 0);
+        }
+        saveUi({ syncCloud: false });
+      }
       state.data = mergeWithDefaults(parsed);
-      saveData("✅ הגיבוי שוחזר בהצלחה!"); renderAll(); closeModal("cloudModal");
+      saveData("✅ הגיבוי המלא שוחזר וסונכרן לענן!");
+      if (state.fb.user && pb) await pushPrivateVaultToCloud(false, true);
+      renderAll(); closeModal("cloudModal");
     } catch (err) { showToast("❌ שגיאה בייבוא: " + err.message, true); }
     finally { e.target.value = ""; }
   };
@@ -7057,11 +7266,24 @@ function bindEvents() {
     } catch (err) { showToast("❌ JSON לא תקין: " + err.message, true); }
   };
 
-  $("cloudSyncNowBtn").onclick = () => pushToCloudNow(true);
+  $("cloudSyncNowBtn").onclick = async () => {
+    const okData = await pushToCloudNow(false);
+    const okVault = await pushPrivateVaultToCloud(false, true);
+    if (okData && okVault) showToast("☁️ כל הנתונים, מפתחות ה-AI וההעדפות סונכרנו לענן ✓");
+    else if (okData) showToast("⚠️ הנתונים נשמרו, אך הכספת הפרטית נכשלה — פרסם firestore.rules המעודכן", true);
+  };
   $("cloudLogoutBtn").onclick = async () => {
     if (state.fb.auth && state.fb.mod) {
+      await flushCloudSaveNow(false);
+      await pushPrivateVaultToCloud(false, false);
+      if (state.fb.unsubVault) { state.fb.unsubVault(); state.fb.unsubVault = null; }
+      try {
+        localStorage.removeItem(STORAGE_AI_KEY);
+        localStorage.removeItem(STORAGE_VAULT_DIRTY_KEY);
+      } catch (_) {}
+      populateAiCfgUi();
       await state.fb.mod.authMod.signOut(state.fb.auth);
-      showToast("התנתקת מהחשבון");
+      showToast("התנתקת מהחשבון — המפתחות נוקו מקומית ונשארו שמורים בענן שלך");
     }
   };
 
@@ -7076,7 +7298,7 @@ function bindEvents() {
   const persistScrollNow = (force = false) => {
     if (!force && pendingRestoreScrollY > 0 && Date.now() < restoreGuardUntil) return;
     state.ui.scrollY = Math.max(0, Math.round(window.scrollY || 0));
-    saveUi();
+    saveUi({ syncCloud: false });
   };
   const cancelPendingRestore = () => {
     if (pendingRestoreScrollY > 0) {
@@ -7094,11 +7316,13 @@ function bindEvents() {
     if (document.visibilityState === "hidden") {
       persistScrollNow(true);
       if (state.cloudSyncStatus === "dirty" || isLocalDirty()) pushToCloudNow(false);
+      if (isVaultDirty()) pushPrivateVaultToCloud(false, false);
     }
   });
   window.addEventListener("pagehide", () => {
     persistScrollNow(true);
     if (state.cloudSyncStatus === "dirty" || isLocalDirty()) pushToCloudNow(false);
+    if (isVaultDirty()) pushPrivateVaultToCloud(false, false);
   });
   window.addEventListener("beforeunload", (e) => {
     if (state.cloudSyncStatus === "saving" || state.cloudSyncStatus === "dirty" || studioHasUnsaved) {
