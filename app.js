@@ -2418,6 +2418,9 @@ function startPrivateVaultSync(uid) {
     }
   }, (err) => {
     console.warn("Private vault sync error:", err);
+    if (err?.code === "permission-denied") {
+      showToast("⚠️ סנכרון מפתחות ה-AI נחסם ב-Firebase — פרסם את firestore.rules המעודכן.", true);
+    }
   });
 }
 
@@ -6980,6 +6983,7 @@ function bindEvents() {
   };
   $("aiTestCfgBtn").onclick = async () => {
     saveAiCfgFromUi();
+    if (state.fb.user) pushPrivateVaultToCloud(false, true);
     const out = $("aiTestResult");
     out.textContent = "⏳ בודק חיבור...";
     out.style.color = "var(--text-muted)";
