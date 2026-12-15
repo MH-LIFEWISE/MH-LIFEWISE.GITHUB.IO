@@ -1501,3 +1501,41 @@ body.edit-mode select {
     font-size: 0.93rem;
   }
 }
+
+/* In-place object editing. Outlines never move content or affect visitor mode. */
+body.edit-mode { --life-edit-edge: #ff9b2f; }
+body.light-mode.edit-mode { --life-edit-edge: #b95300; }
+body.edit-mode :is([data-visual-edit], [data-live-editable], [data-cms-text]) {
+  outline: 2px dashed var(--life-edit-edge);
+  outline-offset: -2px;
+}
+body.edit-mode.cms-text-edit-mode :is([data-visual-edit], [data-live-editable], [data-cms-text]) { cursor: pointer; }
+body.edit-mode.cms-text-edit-mode :is([data-visual-edit], [data-live-editable], [data-cms-text]):is(:focus-visible, :hover) {
+  outline: 2px dashed var(--life-edit-edge);
+  outline-offset: 0;
+}
+body.edit-mode .cms-inspected-target { outline: 2px dashed var(--life-edit-edge) !important; }
+body.edit-mode .live-edit-pencil { background: var(--life-edit-edge); color: #17283b; }
+body.edit-mode .live-edit-pencil:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+body.edit-mode .brand-wrap > .live-edit-pencil { inset-block-start: 0; inset-inline-end: 0; }
+body.edit-mode :is(.tab-btn,.mnav-btn) > .live-edit-pencil { inset-block-start: 0; inset-inline-end: 0; }
+body.edit-mode .floating-edit-dock > div { flex-shrink: 1 !important; }
+body.public-draft #editDockPublishBtn { background: #ffad55; color: #211107; border-color: #ffad55; }
+body.public-draft #editDockSaveNowBtn { display: none; }
+body.public-draft .private-account-only { display: none; }
+@media (max-width: 720px) {
+  body.edit-mode .mnav-btn > .live-edit-pencil { width: 24px; height: 24px; }
+  body.edit-mode .floating-edit-dock { width: min(96vw, 520px); }
+  body.edit-mode .floating-edit-dock .btn { min-height: 34px; }
+}
+body.edit-mode :is([data-visual-edit],[data-live-editable],[data-cms-text]):not(.cms-panel-hidden) {
+  outline-color: var(--life-edit-edge) !important;
+  outline-style: dashed !important;
+}
+body.edit-mode .floating-edit-dock { animation-name: editDockReveal; }
+@keyframes editDockReveal { from { opacity: 0; } to { opacity: 1; } }
+body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
+@media (max-width:720px) {
+  body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: calc(178px + env(safe-area-inset-bottom, 0px)); }
+  body:has(.modal-backdrop.open) #toastContainer { top: calc(12px + env(safe-area-inset-top, 0px)); bottom: auto; }
+}

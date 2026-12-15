@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://www.gstatic.com https://apis.google.com; object-src 'none'; base-uri 'none'">
   <meta name="theme-color" content="#0b1316">
   <title>MH-LIFEWISE | המרכז השקט לחיים בריאים</title>
   <meta name="description" content="מערכת חיים אישית, רגועה ומבוססת מדע — הרגלים, כושר לאריכות ימים, תזונה, בית, רכב ויומן אישי הניתנים לעריכה מלאה.">
@@ -39,15 +40,14 @@
         <div class="cms-ctx-sep"></div>
         <div id="adminActiveScopeHint" class="cms-quick-scope-hint">👤 עורך כעת: המרחב האישי שלך</div>
         <button type="button" class="cms-ctx-btn is-primary" id="scopePersonalBtn">👤 האתר האישי שלי</button>
-        <button type="button" class="cms-ctx-btn" id="scopeGlobalBtn">🌐 ערוך אתר כללי לכולם</button>
-        <button type="button" class="cms-ctx-btn" id="scopeOtherUsersBtn">👥 ערוך למשתמש אחר</button>
+        <button type="button" class="cms-ctx-btn" id="scopeGlobalBtn">🌐 ערוך טיוטת אתר ציבורי</button>
       </div>
 
       <div class="cms-ctx-sep"></div>
       <button type="button" id="btnQuickCmsBanners" class="cms-ctx-btn">🖼️ באנרים וכותרות</button>
       <button type="button" id="btnQuickCmsNav" class="cms-ctx-btn">🧭 לשוניות, כלים ומצבים</button>
-      <button type="button" id="btnQuickCmsTheme" class="cms-ctx-btn">🎨 צבעים, פריסה ו-CSS חי</button>
-      <button type="button" id="btnQuickCmsFirebase" class="cms-ctx-btn">🔥 Firebase וקוד חי</button>
+      <button type="button" id="btnQuickCmsTheme" class="cms-ctx-btn">🎨 צבעים ופריסה</button>
+      <button type="button" id="btnQuickCmsFirebase" class="cms-ctx-btn">🔥 גיבוי ובלוקי תוכן</button>
     </div>
   </div>
 
@@ -133,6 +133,7 @@
         <span id="liveEditSyncBadge" class="tag-pill">☁️ מוכן לעריכה</span>
         <button type="button" id="openSiteStudioBtn" class="btn btn-xs btn-primary">🎛️ סטודיו עריכת הכל</button>
         <button type="button" id="toggleClickTextEditBtn" class="btn btn-xs btn-soft" title="לחיצה ישירה על כותרות וטקסטים בדף">🎯 עריכה בלחיצה</button>
+        <button type="button" id="reloadPublishedBtn" class="btn btn-xs btn-soft" hidden>טען את האתר שפורסם</button>
         <button type="button" id="discardEditModeBtn" class="btn btn-xs btn-danger" title="בטל את כל השינויים מהכניסה לעריכה וצא">↩️ צא ללא שמירה</button>
         <button type="button" id="exitEditModeBtn" class="btn btn-xs btn-warm">💾 שמור וצא מעריכה</button>
       </div>
@@ -647,26 +648,6 @@
   </div>
 
   <!-- Admin Users Manager Modal (לאדמין בלבד — עריכה עבור משתמשים אחרים) -->
-  <div id="adminUsersModal" class="modal-backdrop" role="dialog" aria-modal="true">
-    <div class="modal-box">
-      <div class="modal-header">
-        <h3>👑 בחר משתמש לעריכה / ניהול</h3>
-        <button type="button" class="modal-close" data-close-modal="adminUsersModal">✕</button>
-      </div>
-      <div class="modal-body">
-        <p style="margin-top:0;font-size:0.86rem;color:var(--text-muted);">
-          בתור מנהל האתר (אדמין), תוכל לפתוח ולערוך את האתר האישי של כל משתמש שהתחבר עם Google, או לחזור למרחב האישי שלך או לאתר הכללי.
-        </p>
-        <div id="adminUsersList"></div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" id="refreshAdminUsersBtn" class="btn btn-sm btn-soft">🔄 רענן רשימה</button>
-        <button type="button" class="btn btn-sm" data-close-modal="adminUsersModal">סגור</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Universal Dynamic Editor Modal -->
   <div id="editorModal" class="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal-box">
       <div class="modal-header">
@@ -728,7 +709,8 @@
           <div id="cloudUserBox" style="margin-bottom:10px;font-size:0.9rem;"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
             <button type="button" id="cloudLoginBtn" class="btn btn-sm btn-primary">🔐 התחבר עם Google</button>
-            <button type="button" id="cloudSyncNowBtn" class="btn btn-sm btn-soft" hidden>🔄 סנכרן עכשיו</button>
+            <button type="button" id="cloudSyncNowBtn" class="btn btn-sm btn-soft" hidden>☁️ גבה עכשיו</button>
+            <button type="button" id="cloudReloadBtn" class="btn btn-sm btn-soft" hidden>📥 שחזר גיבוי מהענן</button>
             <button type="button" id="cloudPullGlobalUpdatesBtn" class="btn btn-sm" hidden>⬇️ משוך תוספות חדשות מהאתר הראשי</button>
             <button type="button" id="cloudLogoutBtn" class="btn btn-sm btn-danger" hidden>🚪 התנתק</button>
           </div>
@@ -747,10 +729,10 @@
           </div>
         </div>
 
-        <div class="card" style="margin-bottom:14px;">
-          <h4 style="margin:0 0 6px;">✨ הגדרות מנוע AI (מסונכרן בכספת האישית בענן)</h4>
+        <div class="card private-account-only" style="margin-bottom:14px;">
+          <h4 style="margin:0 0 6px;">✨ הגדרות מנוע AI (לקלוריות, צילום אוכל ותפריטים)</h4>
           <p style="margin:0 0 10px;font-size:0.83rem;color:var(--text-muted);">
-            המפתחות וההעדפות שלך נשמרים בצורה <strong>פרטית ומבודדת בכספת הענן של חשבון ה-Google שלך</strong> ומסתנכרנים אוטומטית בין כל המכשירים (לעולם אינם משותפים ציבורית). מפתח חינמי של <strong>Google Gemini</strong> מאפשר גם לנתח <strong>צילומי צלחות אוכל</strong>!
+            המפתחות נשמרים בדפדפן, ובאופן מומלץ: אחרי התחברות Google ואישור מפורש — מסונכרנים <strong>מוצפנים (AES-256)</strong> לכספת פרטית שרק <strong>סיסמת כספת שאתה בוחר</strong> פותחת (גם מנהל האתר וגם Google לא יכולים לקרוא). מפתח חינמי של <strong>Google Gemini</strong> מאפשר גם לנתח <strong>צילומי צלחות אוכל</strong>! בלי מפתח המערכת תשתמש במנוע טקסט חינמי אוטומטי.
           </p>
           <div class="form-group">
             <label for="aiProviderSelect">מנוע AI מועדף (עם גיבוי אוטומטי)</label>
@@ -779,21 +761,80 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <button type="button" id="aiSaveCfgBtn" class="btn btn-sm btn-primary">💾 שמור מפתחות AI</button>
             <button type="button" id="aiTestCfgBtn" class="btn btn-sm btn-soft">🔍 בדוק חיבור AI</button>
+            <button type="button" id="aiEnableSyncBtn" class="btn btn-sm btn-primary" hidden>🔐 הפעל סנכרון מוצפן לענן</button>
+            <button type="button" id="aiDisableSyncBtn" class="btn btn-sm btn-danger" hidden>🗑️ כבה סנכרון ומחק מהענן</button>
             <span id="aiTestResult" style="font-size:0.83rem;font-weight:700;"></span>
           </div>
+          <div id="aiVaultStatus" style="margin-top:8px;font-size:0.83rem;font-weight:700;color:var(--text-muted);">💾 מצב כספת: מקומי בלבד — התחבר עם Google כדי לסנכרן מפתחות לחשבון שלך.</div>
         </div>
 
-        <details class="card" style="padding:12px 16px;">
-          <summary style="cursor:pointer;font-weight:800;font-size:0.9rem;">⚙️ הגדרות Firebase מתקדמות (למנהל)</summary>
-          <div class="form-group" style="margin-top:10px;margin-bottom:8px;">
-            <label for="firebaseCfgTextarea">Firebase Config (JSON)</label>
-            <textarea id="firebaseCfgTextarea" rows="4" class="input-field" dir="ltr"></textarea>
-          </div>
-          <button type="button" id="saveFirebaseCfgBtn" class="btn btn-xs btn-soft">💾 שמור הגדרות Firebase</button>
-        </details>
+
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-sm" data-close-modal="cloudModal">סגור</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🔐 הסכמה מפורשת: קישור מפתחות AI לחשבון + הפעלת סנכרון מוצפן -->
+  <div id="vaultConsentModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>🔐 סנכרון מוצפן של מפתחות AI</h3>
+        <button type="button" class="modal-close" data-close-modal="vaultConsentModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0 0 10px;font-size:0.9rem;">
+          לקשר את מפתחות ה-AI לחשבון <strong id="vaultConsentEmail"></strong>?
+        </p>
+        <p id="vaultConsentLocalNote" style="margin:0 0 10px;font-size:0.85rem;color:var(--text-muted);">
+          נמצאו מפתחות שמורים בדפדפן זה. ערכיהם לא מוצגים כאן ולא יועלו לענן בלי שתבחר זאת במפורש.
+        </p>
+        <p style="margin:0 0 10px;font-size:0.85rem;color:var(--text-muted);">
+          בסנכרון מוצפן המפתחות מוצפנים בדפדפן שלך (AES-256) עם <strong>סיסמת כספת שרק אתה יודע</strong> לפני העלאה — גם מנהל האתר וגם Google לא יכולים לקרוא אותם. סיסמת הכספת אינה נשמרת בשום מקום; אם תשכח אותה, תצטרך להזין את המפתחות מחדש ולאפס את הכספת.
+        </p>
+        <div class="form-group">
+          <label for="vaultPass1">סיסמת כספת (לפחות 8 תווים)</label>
+          <input type="password" id="vaultPass1" class="input-field" dir="ltr" autocomplete="new-password" placeholder="••••••••">
+        </div>
+        <div class="form-group">
+          <label for="vaultPass2">אימות סיסמת כספת</label>
+          <input type="password" id="vaultPass2" class="input-field" dir="ltr" autocomplete="new-password" placeholder="••••••••">
+        </div>
+        <div id="vaultConsentErr" style="min-height:1.2em;font-size:0.85rem;font-weight:700;color:var(--danger);"></div>
+      </div>
+      <div class="modal-footer" style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" id="vaultConsentSyncBtn" class="btn btn-sm btn-primary">🔐 הפעל סנכרון מוצפן</button>
+        <button type="button" id="vaultConsentLocalBtn" class="btn btn-sm btn-soft">💾 קשר מקומית בלבד (ללא ענן)</button>
+        <button type="button" id="vaultConsentLaterBtn" class="btn btn-sm">לא עכשיו</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🔓 ביטול נעילת כספת -->
+  <div id="vaultUnlockModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3>🔓 הכספת שלך נעולה</h3>
+        <button type="button" class="modal-close" data-close-modal="vaultUnlockModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0 0 10px;font-size:0.9rem;">
+          מפתחות ה-AI של החשבון <strong id="vaultUnlockEmail"></strong> מוצפנים. הזן את סיסמת הכספת כדי לשחזר אותם במכשיר זה.
+        </p>
+        <div class="form-group">
+          <label for="vaultUnlockPass">סיסמת כספת</label>
+          <input type="password" id="vaultUnlockPass" class="input-field" dir="ltr" autocomplete="current-password" placeholder="••••••••">
+        </div>
+        <div id="vaultUnlockErr" style="min-height:1.2em;font-size:0.85rem;font-weight:700;color:var(--danger);"></div>
+        <p style="margin:0;font-size:0.8rem;color:var(--text-muted);">
+          שכחת את סיסמת הכספת? אי אפשר לשחזר אותה (היא לא נשמרת בשום מקום) — אפשר לאפס את הכספת עם סיסמה חדשה ולהזין מפתחות מחדש ב"⚙️ מפתחות AI".
+        </p>
+      </div>
+      <div class="modal-footer" style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" id="vaultUnlockBtn" class="btn btn-sm btn-primary">🔓 פתח כספת</button>
+        <button type="button" id="vaultUnlockResetBtn" class="btn btn-sm btn-soft">🔄 שכחתי — אפס עם סיסמה חדשה</button>
+        <button type="button" id="vaultUnlockLaterBtn" class="btn btn-sm">לא עכשיו</button>
       </div>
     </div>
   </div>
@@ -857,9 +898,9 @@
         <button type="button" class="studio-tab-btn active" data-studio-tab="identity">🏷️ זהות, לוגו והודעה</button>
         <button type="button" class="studio-tab-btn" data-studio-tab="banners">🖼️ באנרים וכותרות</button>
         <button type="button" class="studio-tab-btn" data-studio-tab="nav">🧭 לשוניות, כלים ומצבים</button>
-        <button type="button" class="studio-tab-btn" data-studio-tab="theme">🎨 עיצוב ו-CSS חי</button>
+        <button type="button" class="studio-tab-btn" data-studio-tab="theme">🎨 עיצוב ופריסה</button>
         <button type="button" class="studio-tab-btn" data-studio-tab="legal">⚖️ פוטר וזכויות</button>
-        <button type="button" class="studio-tab-btn" data-studio-tab="firebase">🔥 Firebase וקוד חי</button>
+        <button type="button" class="studio-tab-btn" data-studio-tab="firebase">🔥 גיבוי ובלוקי תוכן</button>
         <button type="button" class="studio-tab-btn" data-studio-tab="json">🧬 JSON מלא (הכל)</button>
       </div>
       <div class="modal-body" id="siteStudioBody"></div>
@@ -883,6 +924,7 @@
     <div style="display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;">
       <button type="button" id="editDockClickTextBtn" class="btn btn-xs btn-soft btn-edit-active" title="הפעל/כבה עריכה בלחיצה ישירה">🎯 בלחיצה</button>
       <button type="button" id="editDockStudioBtn" class="btn btn-xs btn-soft">🎛️ סטודיו</button>
+      <button type="button" id="editDockPublishBtn" class="btn btn-xs btn-primary" hidden>🌐 פרסם לכולם</button>
       <button type="button" id="editDockSaveNowBtn" class="btn btn-xs">💾 שמור</button>
       <button type="button" id="editDockDiscardExitBtn" class="btn btn-xs btn-danger" title="בטל שינויים וצא ללא שמירה">↩️ ללא שמירה</button>
       <button type="button" id="editDockSaveExitBtn" class="btn btn-xs btn-primary">✅ שמור וצא</button>

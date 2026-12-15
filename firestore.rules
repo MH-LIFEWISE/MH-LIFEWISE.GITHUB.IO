@@ -1,27 +1,107 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
-      return request.auth != null;
+    function googleUser() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && !('tenant' in request.auth.token.firebase);
+    }
+    function owner(uid) {
+      return googleUser() && request.auth.uid == uid;
+    }
+    function admin() {
+      let path = /databases/$(database)/documents/lifeOsAdminsV3/$(request.auth.uid);
+      return googleUser() && exists(path)
+        && get(path).data.keys().hasOnly(['enabled'])
+        && get(path).data.enabled == true;
+    }
+    function titleFields(d) {
+      return d is map && d.keys().size() <= 40
+        && (!('meta' in d) || d.meta is map)
+        && (!('cms' in d) || d.cms is map)
+        && (!('dailyPhases' in d) || d.dailyPhases is list)
+        && (!('guides' in d) || d.guides is list)
+        && (!('workouts' in d) || d.workouts is list)
+        && (!('nutrition' in d) || d.nutrition is map)
+        && (!('maintenance' in d) || d.maintenance is list)
+        && (!('checklists' in d) || d.checklists is list)
+        && (!('checkups' in d) || d.checkups is list)
+        && (!('scientificAudit' in d) || d.scientificAudit is list);
+    }
+    function publicContent(d) {
+      return titleFields(d)
+        && d.keys().hasOnly(['meta','cms','dailyPhases','guides','workouts','nutrition','maintenance','checklists','checkups','scientificAudit','updatedAt'])
+        && d.keys().hasAll(['meta','cms','nutrition','updatedAt'])
+        && d.updatedAt is string && d.updatedAt.size() <= 64
+        && d.meta.keys().hasOnly(['brandName','subtitle','motto','heroBanner','banners','waterGoalCups','cupMl','driveExercisesUrl','driveMotivationUrl'])
+        && d.nutrition.keys().hasOnly(['principles','recipes','foodGroups','supplements'])
+        && d.cms.keys().hasOnly(['brandIcon','searchPlaceholder','announcement','tabs','bannersText','widgets','breathModes','timerPresets','sectionTitles','legal','theme','textOverrides','linkOverrides','panelStyles','hiddenBlocks','customCode'])
+        && (!('customCode' in d.cms) || (d.cms.customCode is map
+          && d.cms.customCode.keys().hasOnly(['enabled','htmlTop','htmlBottom'])
+          && (!('htmlTop' in d.cms.customCode) || (d.cms.customCode.htmlTop is string && d.cms.customCode.htmlTop.size() <= 15000))
+          && (!('htmlBottom' in d.cms.customCode) || (d.cms.customCode.htmlBottom is string && d.cms.customCode.htmlBottom.size() <= 15000))))
+        && (!('theme' in d.cms) || (d.cms.theme is map
+          && d.cms.theme.keys().hasOnly(['bgDark','bgLight','surfaceDark','surfaceLight','textDark','textLight','accentDark','accentLight','warmDark','warmLight','radius','fontScale'])));
+    }
+    function personalBackup(uid, d) {
+      return d.keys().hasOnly(['ownerUid','updatedAt','data','theme','tracker'])
+        && d.keys().hasAll(['ownerUid','updatedAt','data'])
+        && d.ownerUid == uid
+        && d.updatedAt is string && d.updatedAt.size() <= 64
+        && (!('theme' in d) || d.theme in ['dark','light'])
+        && (!('tracker' in d) || (d.tracker is map && d.tracker.keys().hasOnly(['waterDate','waterCups'])
+          && d.tracker.keys().hasAll(['waterDate','waterCups'])
+          && d.tracker.waterDate is string && d.tracker.waterDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && d.tracker.waterCups is int && d.tracker.waterCups >= 0 && d.tracker.waterCups <= 24))
+        && titleFields(d.data);
+    }
+    function enc(e) {
+      return e is map && e.keys().hasOnly(['v','alg','kdf','iter','salt','iv','data'])
+        && e.keys().hasAll(['v','alg','kdf','iter','salt','iv','data'])
+        && e.v == 1 && e.alg == 'AES-GCM' && e.kdf == 'PBKDF2-SHA256'
+        && e.iter is int && e.iter >= 310000 && e.iter <= 2000000
+        && e.salt is string && e.salt.size() <= 64
+        && e.iv is string && e.iv.size() <= 32
+        && e.data is string && e.data.size() <= 4096;
+    }
+    function encryptedVault(v) {
+      return v.keys().hasOnly(['aiCfg','uiPrefs','updatedAt'])
+        && v.keys().hasAll(['aiCfg','uiPrefs','updatedAt'])
+        && v.updatedAt is string && v.updatedAt.size() <= 64
+        && v.aiCfg is map && v.aiCfg.keys().hasOnly(['provider','enc','updatedAt'])
+        && v.aiCfg.keys().hasAll(['provider','enc','updatedAt'])
+        && v.aiCfg.provider is string && v.aiCfg.provider.size() <= 40
+        && v.aiCfg.updatedAt is string && v.aiCfg.updatedAt.size() <= 64
+        && enc(v.aiCfg.enc)
+        && v.uiPrefs is map && v.uiPrefs.keys().hasOnly(['theme'])
+        && (!('theme' in v.uiPrefs) || v.uiPrefs.theme in ['dark','light']);
     }
 
-    function isAdmin() {
-      return isSignedIn() && (
-        request.auth.token.email == "meirhadad74@gmail.com" ||
-        request.auth.token.email == "meirhadad75@gmail.com"
-      );
+    // A project's authorized operator provisions the role marker in Firebase Console.
+    // The web client can neither change roles nor list other users/markers.
+    match /lifeOsAdminsV3/{uid} {
+      allow get: if owner(uid);
     }
-
-    // האתר הכללי (תבנית הבסיס לכל מבקר ומשתמש חדש): כולם קוראים, רק אדמין עורך
-    match /lifeOsGlobal/{docId} {
-      allow read: if true;
-      allow write: if isAdmin();
+    match /lifeOsGlobal/publicV3 {
+      allow get: if true;
+      allow create, update: if admin() && publicContent(request.resource.data);
     }
-
-    // מרחב אישי לכל משתמש מחובר עם Google:
-    // כל משתמש עורך ושומר את האתר שלו בלבד; אדמין יכול לצפות ולערוך עבור עצמו ועבור אחרים
+    // Deprecated document is readable only for manual migration by an authenticated site admin.
+    match /lifeOsGlobal/template {
+      allow get: if admin();
+    }
     match /lifeOsUsers/{uid} {
-      allow read, write: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow get, delete: if owner(uid);
+      allow create, update: if owner(uid) && personalBackup(uid, request.resource.data);
+      match /private/vault {
+        allow get, delete: if owner(uid);
+        allow create, update: if owner(uid) && encryptedVault(request.resource.data);
+      }
+    }
+    // Rules that match by union must never add access to the private paths above.
+    match /{path=**} {
+      allow read, write: if false;
     }
   }
 }

@@ -12,27 +12,11 @@ export const DEFAULT_FIREBASE_CONFIG = {
   measurementId: "G-X9JT0W3GHX"
 };
 
-// כתובות המייל של מנהל האתר (אדמין) — יכול לערוך לעצמו, לאתר הכללי ולמשתמשים אחרים
-export const ADMIN_EMAILS = [
-  "meirhadad74@gmail.com",
-  "meirhadad75@gmail.com"
-];
-
-export function isAdminEmail(email = "") {
-  const clean = String(email || "").toLowerCase().trim();
-  return ADMIN_EMAILS.some((e) => e.toLowerCase().trim() === clean);
-}
-
+// Configure the web app here at deployment time, not in the visitor UI.
+// A Firebase web configuration is public; access is controlled by the deployed rules.
 export function getActiveFirebaseConfig() {
-  try {
-    const raw = localStorage.getItem("MH-LIFEWISE_firebase_cfg_v1") || localStorage.getItem("mh_life_firebase_cfg_v1") || "null";
-    const saved = JSON.parse(raw);
-    if (saved && saved.apiKey && saved.projectId) return saved;
-  } catch (_) {}
-  if (DEFAULT_FIREBASE_CONFIG.apiKey && DEFAULT_FIREBASE_CONFIG.projectId) {
-    return DEFAULT_FIREBASE_CONFIG;
-  }
-  return null;
+  const cfg = DEFAULT_FIREBASE_CONFIG;
+  return cfg && cfg.apiKey && cfg.authDomain && cfg.projectId ? cfg : null;
 }
 
 export function isFirebaseConfigured() {

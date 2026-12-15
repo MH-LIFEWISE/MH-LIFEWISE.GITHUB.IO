@@ -1,5 +1,5 @@
-// MH-LIFEWISE Service Worker v4.4 — Full CMS, Ad-Free Video Shield, Instant Update & Auth-Safe
-const CACHE_NAME = 'MH-LIFE-OS-v4.4';
+// MH-LIFEWISE Service Worker v5.0 — Full CMS, Ad-Free Video Shield, Instant Update & Auth-Safe
+const CACHE_NAME = 'MH-LIFE-OS-v5.0';
 
 const AD_BLOCK_HOSTS = [
   'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
@@ -22,6 +22,8 @@ const CORE_ASSETS = [
   './app.js',
   './default-data.js',
   './firebase-config.js',
+  './private-vault.js',
+  './public-template.js',
   './manifest.json',
   './icon.svg',
   './calm-hero.svg',
@@ -49,7 +51,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((names) => Promise.all(names.filter((n) => n !== CACHE_NAME).map((n) => caches.delete(n))))
+      .then((names) => Promise.all(names.filter((n) => n.startsWith('MH-LIFE-OS-') && n !== CACHE_NAME).map((n) => caches.delete(n))))
       .then(() => self.clients.claim())
   );
 });

@@ -1,15 +1,22 @@
 import { DEFAULT_LIFE_DATA } from "./default-data.js";
-import { ADMIN_EMAILS, getActiveFirebaseConfig, isAdminEmail } from "./firebase-config.js";
+import { getActiveFirebaseConfig } from "./firebase-config.js";
+import { publicTemplate, passiveHtml, safeColor } from "./public-template.js";
+import * as PrivateVault from "./private-vault.js";
 
 const STORAGE_GUEST_KEY = "MH-LIFEWISE_guest_v2";
 const STORAGE_UI_KEY = "MH-LIFEWISE_ui_v2";
 const STORAGE_THEME_KEY = "MH-LIFEWISE_theme_v1";
 const STORAGE_AI_KEY = "MH-LIFEWISE_ai_cfg_v1";
 const STORAGE_LEGAL_ACK_KEY = "MH-LIFEWISE_legal_ack_v1";
-const STORAGE_ADMIN_KNOWN_KEY = "MH-LIFEWISE_admin_known_v1";
-const STORAGE_ADMIN_SCOPE_KEY = "MH-LIFEWISE_admin_scope_v1";
+const PUBLIC_TEMPLATE_ID = "publicV3";
+const ADMIN_ROLES = "lifeOsAdminsV3";
+let scopeEpoch = 0;
+let publicBase = null;
+let changingScope = false;
+let confirmedPersonalScope = false;
+let authAdminUnsub = null;
+let accountAuthEpoch = 0;
 const STORAGE_DIRTY_PREFIX = "MH-LIFEWISE_dirty_";
-const STORAGE_VAULT_DIRTY_KEY = "MH-LIFEWISE_vault_dirty_v1";
 
 const $ = (id) => document.getElementById(id);
 
@@ -44,9 +51,17 @@ function daysBetween(dateStrA, dateStrB) {
 
 function safeUrl(raw = "") {
   const s = String(raw || "").trim();
-  if (!s) return "";
-  if (/^(https?:\/\/|\.\/)/i.test(s)) return s;
-  return `https://${s}`;
+  if (!s || /[\x00-\x1f\x7f]/.test(s)) return "";
+  try {
+    const u = new URL(/^(?:\.\/|https?:\/\/)/i.test(s) ? s : `https://${s}`, location.href);
+    return /^(https?):$/.test(u.protocol) && !u.username && !u.password ? u.href : "";
+  } catch { return ""; }
+}
+
+function safeImage(raw, fallback) {
+  const str = String(raw || "").trim();
+  if (/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(str)) return str;
+  return safeUrl(str) || fallback;
 }
 
 function parsePlayableVideoUrl(rawUrl = "") {
@@ -181,7 +196,7 @@ const state = {
   restLeftSec: 0,
   restIntervalId: null,
   // Firebase Cloud
-  fb: { app: null, auth: null, db: null, user: null, unsubGlobal: null, unsubDoc: null, unsubVault: null, vaultLoaded: false, vaultSaveTimer: null, mod: null, readyPromise: null, initError: "" },
+  fb: { app: null, auth: null, db: null, user: null, unsubGlobal: null, unsubDoc: null, mod: null, readyPromise: null, initError: "" },
   cloudSaveTimer: null,
   cloudSyncStatus: "idle", // idle | dirty | saving | saved | error
   cloudLastError: "",
@@ -196,10 +211,8 @@ let studioEntrySnapshot = null;
 let studioTouchedCloud = false;
 let editSessionSnapshot = null;
 let editSessionDirty = false;
-let pendingEditSnapshotRefresh = false;
 let lastRenderedCustomHtmlTop = null;
 let lastRenderedCustomHtmlBottom = null;
-let lastExecutedCustomJs = "";
 const IS_SAFE_MODE = new URLSearchParams(location.search).get("safemode") === "1";
 
 function mergeCmsConfig(parsedCms = {}) {
@@ -298,7 +311,6 @@ function mergeWithDefaults(parsed) {
     });
   });
 
-  delete merged._personalBackup;
   return merged;
 }
 
@@ -312,7 +324,7 @@ function loadScopedLocalData(storageKey) {
 }
 
 function getCurrentStorageKey() {
-  if (state.editScope.type === "global") return "MH-LIFEWISE_global_cache_v2";
+  if (state.editScope.type === "global") return `MH-LIFEWISE_public_draft_v3_${state.fb.user?.uid || "none"}`;
   if (state.editScope.uid) return `MH-LIFEWISE_user_${state.editScope.uid}`;
   return STORAGE_GUEST_KEY;
 }
@@ -320,10 +332,15 @@ function getCurrentStorageKey() {
 let pendingRestoreScrollY = 0;
 let restoreGuardUntil = 0;
 
-function loadLocalUi() {
+function uiKey() {
+  if (state.editScope.type === "global") return STORAGE_UI_KEY + "_publicDraft";
+  return state.editScope.uid ? STORAGE_UI_KEY + "_" + state.editScope.uid : STORAGE_UI_KEY;
+}
+
+function loadLocalUi(key = STORAGE_UI_KEY) {
   const today = todayIso();
   try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_UI_KEY) || "{}");
+    const raw = JSON.parse(localStorage.getItem(key) || "{}");
     const isSameDay = raw.waterDate === today;
     return {
       waterDate: today,
@@ -334,8 +351,7 @@ function loadLocalUi() {
       activeWorkoutId: raw.activeWorkoutId || "w-longevity-express",
       activeRecipeMeal: raw.activeRecipeMeal || "הכל",
       calorieDate: isSameDay && raw.calorieDate ? raw.calorieDate : today,
-      scrollY: Math.max(0, Number(raw.scrollY) || 0),
-      updatedAt: raw.updatedAt || ""
+      scrollY: Math.max(0, Number(raw.scrollY) || 0)
     };
   } catch {
     return {
@@ -347,16 +363,37 @@ function loadLocalUi() {
       activeWorkoutId: "w-longevity-express",
       activeRecipeMeal: "הכל",
       calorieDate: today,
-      scrollY: 0,
-      updatedAt: ""
+      scrollY: 0
     };
   }
 }
 
-function saveUi({ syncCloud = true } = {}) {
-  if (syncCloud) state.ui.updatedAt = new Date().toISOString();
-  try { localStorage.setItem(STORAGE_UI_KEY, JSON.stringify(state.ui)); } catch (_) {}
-  if (syncCloud && state.fb.user) schedulePrivateVaultSave();
+function saveUi() {
+  try { localStorage.setItem(uiKey(), JSON.stringify(state.ui)); } catch (_) {}
+}
+
+function scopedTheme() { return document.body.classList.contains("light-mode") ? "light" : "dark"; }
+function restoreCloudPrefs(raw) {
+  if (["dark", "light"].includes(raw?.theme)) applyTheme(raw.theme === "light");
+  if (raw?.tracker && typeof raw.tracker.waterCups === "number") {
+    state.ui.waterDate = todayIso();
+    state.ui.waterCups = raw.tracker.waterDate === state.ui.waterDate ? Math.min(24, Math.max(0, raw.tracker.waterCups)) : 0;
+    saveUi();
+  }
+}
+function saveWaterChange() {
+  saveUi();
+  if (state.editScope.type === "personal" && confirmedPersonalScope) saveData("", { immediate: false });
+}
+function loadLocalUiInScope(accountUid, global = false) {
+  state.ui = loadLocalUi(uiKey());
+  state.ui.lastTab = state.activeTab;
+  state.activeGuideCat = state.ui.activeGuideCat;
+  state.activeWorkoutId = state.ui.activeWorkoutId;
+  state.activeRecipeMeal = state.ui.activeRecipeMeal;
+  state.calorieDate = state.ui.calorieDate;
+  const chosen = localStorage.getItem(STORAGE_THEME_KEY + (global ? "_publicDraft" : accountUid ? "_" + accountUid : "_guest"));
+  applyTheme(chosen === "light");
 }
 
 function tryRestoreSavedScroll() {
@@ -390,7 +427,7 @@ function centerActivePillHorizontally(track) {
 function canEditNow() {
   const hasFb = Boolean(getActiveFirebaseConfig());
   if (!hasFb) return true;
-  return Boolean(state.fb.user);
+  return Boolean(state.fb.user && !changingScope && (state.editScope.type === "global" ? state.isAdmin : (state.editScope.type === "personal" && confirmedPersonalScope)));
 }
 
 function requireAuthForEdit(onAllowed) {
@@ -398,6 +435,7 @@ function requireAuthForEdit(onAllowed) {
     onAllowed();
     return true;
   }
+  if (state.fb.user) { showToast("⏳ מרחב הענן עדיין נטען. אם הטעינה נכשלה, נסה לסנכרן מחדש.", true); return false; }
   state.pendingPostLoginEdit = true;
   openModal("authRequiredModal");
   return false;
@@ -431,11 +469,34 @@ function updateCloudSyncUi(status, errMsg = "") {
   const dockSync = $("editDockSyncStatus");
   const studioStatus = $("studioSaveStatus");
 
-  const scopeShort = state.editScope.type === "global"
-    ? "🌐 אתר כללי"
-    : state.editScope.type === "other"
-      ? `👥 ${state.editScope.label}`
-      : "מסונכרן לענן ✓";
+  const isPublic = state.editScope.type === "global";
+  const scopeShort = isPublic ? "טיוטה ציבורית" : "מסונכרן לענן ✓";
+  if (isPublic && status === "draft") {
+    if (dot) dot.className = "sync-dot saving";
+    if (lbl) lbl.textContent = "טיוטה לא פורסמה";
+    if (qLbl) qLbl.textContent = lbl?.textContent;
+    if (dockSync) dockSync.textContent = "טיוטה מקומית";
+    if (liveBadge) liveBadge.textContent = "טיוטה מקומית";
+    if (studioStatus) studioStatus.textContent = "טיוטה מקומית בלבד — עדיין לא פורסמה";
+    return;
+  }
+  if (status === "published") {
+    if (dot) dot.className = "sync-dot cloud";
+    for (const el of [lbl, qLbl, dockSync, liveBadge, studioStatus]) if (el) el.textContent = "פורסם לכולם ✓";
+    return;
+  }
+  if (status === "ready") {
+    if (lbl) lbl.textContent = "מוכן לגיבוי";
+    if (qLbl) qLbl.textContent = lbl?.textContent;
+    if (liveBadge) liveBadge.textContent = "עדיין אין גיבוי";
+    if (dockSync) dockSync.textContent = "עדיין אין גיבוי";
+    return;
+  }
+  if (status === "idle") {
+    if (lbl) lbl.textContent = "טוען מהענן...";
+    if (qLbl) qLbl.textContent = lbl?.textContent;
+    return;
+  }
 
   if (!state.fb.user) {
     if (dot) dot.className = "sync-dot";
@@ -481,21 +542,28 @@ function saveData(toastMsg = "", { allowGuestLocal = false, immediate = true } =
   if (state.editMode) editSessionDirty = true;
   if ($("siteStudioModal")?.classList.contains("open")) studioTouchedCloud = true;
   const storageKey = getCurrentStorageKey();
+  let stored = true;
   try {
-    localStorage.setItem(storageKey, JSON.stringify(state.data));
+    const local = state.editScope.type === "global"
+      ? { base: publicBase, data: { ...publicTemplate(state.data), trash: state.data.trash || [] } }
+      : state.data;
+    localStorage.setItem(storageKey, JSON.stringify(local));
   } catch {
+    stored = false;
     showToast("⚠️ אחסון הדפדפן מלא — מומלץ לייצא גיבוי JSON", true);
   }
   updateTrashBadge();
 
-  if (state.fb.user && state.editScope.type !== "guest") {
+  if (state.editScope.type === "global") {
+    updateCloudSyncUi(stored ? "draft" : "error", stored ? "" : "לא ניתן לשמור טיוטה במכשיר");
+  } else if (state.fb.user && state.editScope.type === "personal" && confirmedPersonalScope) {
     setLocalDirtyFlag(true, storageKey);
     updateCloudSyncUi("dirty");
     if (immediate) pushToCloudNow(false);
     else scheduleCloudSave();
   }
-  if (toastMsg) showToast(toastMsg);
-  return true;
+  if (toastMsg && (stored || state.editScope.type !== "global")) showToast(toastMsg);
+  return stored || state.editScope.type !== "global";
 }
 
 // =========================================================================
@@ -892,7 +960,7 @@ function renderMetaAndBanners() {
   const banners = m.banners || {};
   Object.entries(banners).forEach(([key, src]) => {
     const img = $(`bannerImg-${key}`);
-    if (img && src) img.src = src;
+    if (img && src) img.src = safeImage(src, "./calm-hero.svg");
   });
 
   if ($("driveExercisesLink")) $("driveExercisesLink").href = safeUrl(m.driveExercisesUrl) || "#";
@@ -910,77 +978,39 @@ function applyCmsTheme(theme) {
   }
   const rad = Math.max(8, Math.min(28, Number(theme.radius) || 18));
   const scale = Math.max(85, Math.min(120, Number(theme.fontScale) || 100));
-  const safeCustomCss = IS_SAFE_MODE ? "" : String(theme.customCss || "").replace(/<\/style/gi, "");
-  const surfDark = theme.surfaceDark || "#142227";
-  const surfLight = theme.surfaceLight || "#ffffff";
+  const c = (k, fallback) => safeColor(theme[k], fallback);
+  const surfDark = c("surfaceDark", "#142227"), surfLight = c("surfaceLight", "#ffffff");
   styleEl.textContent = `
     html { font-size: ${scale}%; }
     :root {
-      --bg: ${theme.bgDark || "#0b1316"};
-      --surface-solid: ${surfDark};
+      --bg: ${c("bgDark", "#0b1316")}; --surface-solid: ${surfDark};
       --surface: color-mix(in srgb, ${surfDark} 92%, transparent);
-      --text: ${theme.textDark || "#edf4f2"};
-      --accent: ${theme.accentDark || "#6ec4a8"};
-      --warm: ${theme.warmDark || "#dfbe8f"};
-      --radius: ${rad}px;
+      --text: ${c("textDark", "#edf4f2")}; --accent: ${c("accentDark", "#6ec4a8")};
+      --warm: ${c("warmDark", "#dfbe8f")}; --radius: ${rad}px;
     }
     body.light-mode {
-      --bg: ${theme.bgLight || "#f5f8f6"};
-      --surface-solid: ${surfLight};
+      --bg: ${c("bgLight", "#f5f8f6")}; --surface-solid: ${surfLight};
       --surface: color-mix(in srgb, ${surfLight} 95%, transparent);
-      --text: ${theme.textLight || "#1c2c28"};
-      --accent: ${theme.accentLight || "#2f7d66"};
-      --warm: ${theme.warmLight || "#b58443"};
-    }
-    ${safeCustomCss}
-  `;
+      --text: ${c("textLight", "#1c2c28")}; --accent: ${c("accentLight", "#2f7d66")};
+      --warm: ${c("warmLight", "#b58443")};
+    }`;
 }
 
-function applyCmsCustomCode(forceRunJs = false) {
+function applyCmsCustomCode() {
   const cc = ensureCms().customCode || {};
   const enabled = cc.enabled !== false && !IS_SAFE_MODE;
-
-  const topHost = $("cmsCustomHtmlTop");
-  if (topHost) {
-    const htmlTop = enabled ? String(cc.htmlTop || "").trim() : "";
-    topHost.hidden = !htmlTop;
-    if (lastRenderedCustomHtmlTop !== htmlTop) {
-      topHost.innerHTML = htmlTop;
-      lastRenderedCustomHtmlTop = htmlTop;
-    }
+  const top = enabled ? String(cc.htmlTop || "").trim() : "";
+  const bottom = enabled ? String(cc.htmlBottom || "").trim() : "";
+  const topHost = $("cmsCustomHtmlTop"), bottomHost = $("cmsCustomHtmlBottom");
+  if (topHost && top !== lastRenderedCustomHtmlTop) {
+    topHost.replaceChildren(passiveHtml(top));
+    topHost.hidden = !topHost.hasChildNodes();
+    lastRenderedCustomHtmlTop = top;
   }
-
-  const bottomHost = $("cmsCustomHtmlBottom");
-  if (bottomHost) {
-    const htmlBottom = enabled ? String(cc.htmlBottom || "").trim() : "";
-    bottomHost.hidden = !htmlBottom;
-    if (lastRenderedCustomHtmlBottom !== htmlBottom) {
-      bottomHost.innerHTML = htmlBottom;
-      lastRenderedCustomHtmlBottom = htmlBottom;
-    }
-  }
-
-  // חושף API נקי לשימוש בקוד JS מותאם אישית שנשמר ב-Firebase
-  window.MH_LIFE = {
-    state,
-    saveData,
-    renderAll,
-    showToast,
-    switchTab,
-    openSiteStudio
-  };
-
-  const jsCode = enabled ? String(cc.js || "").trim() : "";
-  if (jsCode && (forceRunJs || jsCode !== lastExecutedCustomJs)) {
-    lastExecutedCustomJs = jsCode;
-    try {
-      new Function("api", jsCode)(window.MH_LIFE);
-    } catch (err) {
-      console.error("Custom Firebase JS Error:", err);
-      showToast(`⚠️ שגיאה בקוד ה-JS המותאם: ${err.message}`, true);
-    }
-  } else if (!jsCode) {
-    lastExecutedCustomJs = "";
+  if (bottomHost && bottom !== lastRenderedCustomHtmlBottom) {
+    bottomHost.replaceChildren(passiveHtml(bottom));
+    bottomHost.hidden = !bottomHost.hasChildNodes();
+    lastRenderedCustomHtmlBottom = bottom;
   }
 }
 
@@ -1144,9 +1174,9 @@ function applyCmsToDom() {
   // 1. לוגו ו-Favicon
   const iconSrc = cms.brandIcon || "./icon.svg";
   const brandImg = document.querySelector(".brand-icon");
-  if (brandImg) brandImg.src = iconSrc;
-  document.querySelector('link[rel="icon"]')?.setAttribute("href", iconSrc);
-  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute("href", iconSrc);
+  if (brandImg) brandImg.src = safeImage(iconSrc, "./icon.svg");
+  document.querySelector('link[rel="icon"]')?.setAttribute("href", safeImage(iconSrc, "./icon.svg"));
+  document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute("href", safeImage(iconSrc, "./icon.svg"));
 
   // 2. עיצוב ו-CSS חי
   applyCmsTheme(cms.theme || {});
@@ -1412,8 +1442,8 @@ function applyCmsToDom() {
   document.querySelectorAll("[data-cms-panel-key]").forEach((panel) => {
     const st = pStyles[panel.dataset.cmsPanelKey] || {};
     if (st.hidden === true) panel.classList.add("cms-panel-hidden");
-    panel.style.background = st.bg || "";
-    panel.style.borderColor = st.border || "";
+    panel.style.background = safeColor(st.bg);
+    panel.style.borderColor = safeColor(st.border);
   });
 
   // 11. הסתרה/הצגה של פאנלים מותאמים (באנרים וכרטיסים קבועים)
@@ -1439,18 +1469,20 @@ function applyCmsToDom() {
 
   // 12. קוד HTML ו-JS חי שנשמר ב-Firebase + עפרונות עריכה
   applyCmsCustomCode(false);
-  if (state.editMode) mountLiveEditPencils();
+  if (state.editMode) { mountLiveEditPencils(); mountDirectTargets(); }
 }
 
 function openBannerTextEditor(key) {
   const cms = ensureCms();
   const cur = cms.bannersText?.[key] || {};
+  const banner = $(`view-${key}`)?.querySelector(".calm-banner");
+  const sample = (selector) => banner?.querySelector(selector)?.textContent?.trim() || "";
   openEditorModal({
     title: `✏️ עריכת טקסט באנר (${cms.tabs?.[key]?.label || key})`,
     fields: [
-      { name: "eyebrow", label: "שורת על קטנה (בהיום שלי: ריק = תאריך אוטומטי)", value: cur.eyebrow || "" },
-      { name: "title", label: "כותרת ראשית (בהיום שלי: ריק = ברכה אוטומטית)", value: cur.title || "" },
-      { name: "desc", label: "תיאור / מוטו (בהיום שלי: ריק = מוטו האתר)", type: "textarea", rows: 3, value: cur.desc || "" }
+      { name: "eyebrow", label: "שורת על קטנה (בהיום שלי: ריק = תאריך אוטומטי)", value: cur.eyebrow || "", placeholder: sample(".calm-banner-eyebrow") },
+      { name: "title", label: "כותרת ראשית (בהיום שלי: ריק = ברכה אוטומטית)", value: cur.title || "", placeholder: sample("h2") },
+      { name: "desc", label: "תיאור / מוטו (בהיום שלי: ריק = מוטו האתר)", type: "textarea", rows: 3, value: cur.desc || "", placeholder: sample("p") }
     ],
     onSave: (v) => {
       ensureCms().bannersText[key] = {
@@ -1652,7 +1684,7 @@ function renderWaterWidget() {
       const n = Number(btn.dataset.cupIdx);
       state.ui.waterCups = state.ui.waterCups === n ? n - 1 : n;
       state.ui.waterDate = todayIso();
-      saveUi();
+      saveWaterChange();
       renderWaterWidget();
     };
   });
@@ -1813,7 +1845,7 @@ function renderGuides() {
 
   const pills = $("guideFilterPills");
   pills.innerHTML = cats.map((c) => `
-    <button type="button" class="filter-pill ${c === state.activeGuideCat ? "active" : ""}" data-gcat="${escapeHtml(c)}">${escapeHtml(c)}</button>
+    <button type="button" class="filter-pill ${c === state.activeGuideCat ? "active" : ""}" data-gcat="${escapeHtml(c)}">${escapeHtml(getCmsTextValue(`filter:guide:${c}`, c))}</button>
   `).join("");
   pills.querySelectorAll("[data-gcat]").forEach((b) => {
     b.onclick = () => {
@@ -2008,7 +2040,7 @@ function renderFitness() {
           const inlineVideoHtml = parsedVid ? (
             parsedVid.kind === "youtube"
               ? `<div class="inline-video-box" data-inline-yt="${escapeHtml(parsedVid.ytId)}" data-inline-title="${escapeHtml(ex.name)}">
-                   <img class="inline-video-thumb" src="https://i.ytimg.com/vi/${escapeHtml(parsedVid.ytId)}/hqdefault.jpg" alt="${escapeHtml(ex.name)}" loading="lazy" onerror="this.style.display='none'">
+                   <img class="inline-video-thumb" src="https://i.ytimg.com/vi/${escapeHtml(parsedVid.ytId)}/hqdefault.jpg" alt="${escapeHtml(ex.name)}" loading="lazy">
                    <button type="button" class="inline-video-play-btn" data-inline-play aria-label="הפעל סרטון ${escapeHtml(ex.name)}">
                      <span class="inline-play-circle">▶</span>
                      <span class="inline-play-label">לחץ להפעלת הסרטון כאן</span>
@@ -2059,7 +2091,7 @@ function renderFitness() {
     const resetBox = () => {
       box.classList.remove("is-playing");
       box.innerHTML = `
-        <img class="inline-video-thumb" src="https://i.ytimg.com/vi/${escapeHtml(ytId)}/hqdefault.jpg" alt="${escapeHtml(title)}" loading="lazy" onerror="this.style.display='none'">
+        <img class="inline-video-thumb" src="https://i.ytimg.com/vi/${escapeHtml(ytId)}/hqdefault.jpg" alt="${escapeHtml(title)}" loading="lazy">
         <button type="button" class="inline-video-play-btn" data-inline-play aria-label="הפעל סרטון ${escapeHtml(title)}">
           <span class="inline-play-circle">▶</span>
           <span class="inline-play-label">לחץ להפעלת הסרטון כאן</span>
@@ -2243,185 +2275,8 @@ function openExerciseEditor(wk, existing = null) {
 // TAB 4: NUTRITION, CALORIE TRACKER & MULTI-PROVIDER AI ENGINE
 // =========================================================================
 function getAiCfg() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_AI_KEY) || "{}");
-    return {
-      provider: raw.provider || "auto",
-      gemini: String(raw.gemini || "").trim(),
-      groq: String(raw.groq || "").trim(),
-      openrouter: String(raw.openrouter || "").trim(),
-      updatedAt: raw.updatedAt || ""
-    };
-  } catch {
-    return { provider: "auto", gemini: "", groq: "", openrouter: "", updatedAt: "" };
-  }
-}
-
-function mergeAiCfgPreserveKeys(localCfg, cloudCfg) {
-  const l = localCfg || {};
-  const c = cloudCfg || {};
-  const lTs = l.updatedAt || "";
-  const cTs = c.updatedAt || "";
-  const preferCloud = Boolean(cTs && (!lTs || cTs >= lTs));
-  const pick = (k) => {
-    const cv = String(c[k] || "").trim();
-    const lv = String(l[k] || "").trim();
-    return preferCloud ? (cv || lv) : (lv || cv);
-  };
-  return {
-    provider: (preferCloud ? c.provider : l.provider) || c.provider || l.provider || "auto",
-    gemini: pick("gemini"),
-    groq: pick("groq"),
-    openrouter: pick("openrouter"),
-    updatedAt: preferCloud ? cTs : (lTs || cTs || "")
-  };
-}
-
-function setVaultDirty(isDirty) {
-  try {
-    if (isDirty) localStorage.setItem(STORAGE_VAULT_DIRTY_KEY, new Date().toISOString());
-    else localStorage.removeItem(STORAGE_VAULT_DIRTY_KEY);
-  } catch (_) {}
-}
-
-function isVaultDirty() {
-  try { return Boolean(localStorage.getItem(STORAGE_VAULT_DIRTY_KEY)); } catch { return false; }
-}
-
-function buildUiPrefsPayload() {
-  return {
-    waterDate: state.ui.waterDate || todayIso(),
-    waterCups: Number(state.ui.waterCups || 0),
-    lastDailyResetDate: state.ui.lastDailyResetDate || "",
-    lastTab: state.ui.lastTab || state.activeTab || "today",
-    activeGuideCat: state.ui.activeGuideCat || "הכל",
-    activeWorkoutId: state.ui.activeWorkoutId || "w-longevity-express",
-    activeRecipeMeal: state.ui.activeRecipeMeal || "הכל",
-    calorieDate: state.ui.calorieDate || todayIso(),
-    theme: document.body.classList.contains("light-mode") ? "light" : "dark",
-    legalAck: localStorage.getItem(STORAGE_LEGAL_ACK_KEY) === "1",
-    updatedAt: state.ui.updatedAt || new Date().toISOString()
-  };
-}
-
-function schedulePrivateVaultSave() {
-  if (!state.fb.user || !state.fb.db || !state.fb.mod) return;
-  setVaultDirty(true);
-  clearTimeout(state.fb.vaultSaveTimer);
-  state.fb.vaultSaveTimer = setTimeout(() => pushPrivateVaultToCloud(false, false), 1100);
-}
-
-async function pushPrivateVaultToCloud(showMsg = false, forceExplicit = false) {
-  if (!state.fb.user || !state.fb.db || !state.fb.mod) return false;
-  if (!state.fb.vaultLoaded && !forceExplicit) {
-    setVaultDirty(true);
-    return false;
-  }
-  clearTimeout(state.fb.vaultSaveTimer);
-  state.fb.vaultSaveTimer = null;
-  if (!navigator.onLine) {
-    setVaultDirty(true);
-    return false;
-  }
-  try {
-    const { doc, setDoc } = state.fb.mod.fsMod;
-    const ref = doc(state.fb.db, "lifeOsUsers", state.fb.user.uid, "private", "vault");
-    await setDoc(ref, {
-      aiCfg: getAiCfg(),
-      uiPrefs: buildUiPrefsPayload(),
-      updatedAt: new Date().toISOString()
-    }, { merge: true });
-    setVaultDirty(false);
-    if (showMsg) showToast("☁️ מפתחות ה-AI וההעדפות האישיות נשמרו בענן בהצלחה ✓");
-    return true;
-  } catch (err) {
-    setVaultDirty(true);
-    if (showMsg) {
-      showToast(
-        err?.code === "permission-denied"
-          ? "⚠️ שמירת הכספת הפרטית נחסמה — פרסם את firestore.rules המעודכן ב-Firebase Console."
-          : `❌ שמירת מפתחות בענן נכשלה: ${err?.message || err}`,
-        true
-      );
-    }
-    return false;
-  }
-}
-
-function startPrivateVaultSync(uid) {
-  if (!state.fb.db || !state.fb.mod || !uid) return;
-  if (state.fb.unsubVault) { state.fb.unsubVault(); state.fb.unsubVault = null; }
-  state.fb.vaultLoaded = false;
-
-  const { doc, onSnapshot } = state.fb.mod.fsMod;
-  const ref = doc(state.fb.db, "lifeOsUsers", uid, "private", "vault");
-
-  state.fb.unsubVault = onSnapshot(ref, (snap) => {
-    if (snap.metadata.hasPendingWrites) return;
-    const localAi = getAiCfg();
-
-    if (snap.exists()) {
-      const remote = snap.data() || {};
-      const remoteAi = remote.aiCfg || {};
-      const mergedAi = mergeAiCfgPreserveKeys(localAi, remoteAi);
-      const aiNeedsPush = ["gemini", "groq", "openrouter", "provider"].some(
-        (k) => String(mergedAi[k] || "") !== String(remoteAi[k] || "")
-      );
-      try { localStorage.setItem(STORAGE_AI_KEY, JSON.stringify(mergedAi)); } catch (_) {}
-      populateAiCfgUi();
-
-      const rUi = remote.uiPrefs || {};
-      const localUiTs = state.ui.updatedAt || "";
-      const remoteUiTs = rUi.updatedAt || "";
-      let uiNeedsPush = isVaultDirty() && localUiTs > remoteUiTs;
-
-      if (remoteUiTs && (!localUiTs || remoteUiTs >= localUiTs) && !uiNeedsPush) {
-        const today = todayIso();
-        const prevCat = state.activeGuideCat;
-        const prevWk = state.activeWorkoutId;
-        const prevMeal = state.activeRecipeMeal;
-        const prevCalDate = state.calorieDate;
-
-        if (rUi.waterDate === today && rUi.waterCups !== undefined) {
-          state.ui.waterDate = today;
-          state.ui.waterCups = Number(rUi.waterCups || 0);
-        }
-        if (rUi.lastDailyResetDate) state.ui.lastDailyResetDate = rUi.lastDailyResetDate;
-        if (rUi.activeGuideCat) { state.ui.activeGuideCat = rUi.activeGuideCat; state.activeGuideCat = rUi.activeGuideCat; }
-        if (rUi.activeWorkoutId) { state.ui.activeWorkoutId = rUi.activeWorkoutId; state.activeWorkoutId = rUi.activeWorkoutId; }
-        if (rUi.activeRecipeMeal) { state.ui.activeRecipeMeal = rUi.activeRecipeMeal; state.activeRecipeMeal = rUi.activeRecipeMeal; }
-        if (rUi.calorieDate && rUi.waterDate === today) { state.ui.calorieDate = rUi.calorieDate; state.calorieDate = rUi.calorieDate; }
-        state.ui.updatedAt = remoteUiTs;
-        saveUi({ syncCloud: false });
-
-        if (rUi.theme === "light" || rUi.theme === "dark") {
-          applyTheme(rUi.theme === "light", { skipCloud: true });
-        }
-        if (rUi.legalAck) {
-          try { localStorage.setItem(STORAGE_LEGAL_ACK_KEY, "1"); } catch (_) {}
-          closeModal("legalNoticeModal", { skipHistoryBack: true });
-        }
-
-        renderWaterWidget();
-        if (prevCat !== state.activeGuideCat) renderGuides();
-        if (prevWk !== state.activeWorkoutId) renderFitness();
-        if (prevMeal !== state.activeRecipeMeal || prevCalDate !== state.calorieDate) renderNutrition();
-      } else if (localUiTs > remoteUiTs) {
-        uiNeedsPush = true;
-      }
-
-      state.fb.vaultLoaded = true;
-      if (aiNeedsPush || uiNeedsPush) pushPrivateVaultToCloud(false, true);
-    } else {
-      state.fb.vaultLoaded = true;
-      pushPrivateVaultToCloud(false, true);
-    }
-  }, (err) => {
-    console.warn("Private vault sync error:", err);
-    if (err?.code === "permission-denied") {
-      showToast("⚠️ סנכרון מפתחות ה-AI נחסם ב-Firebase — פרסם את firestore.rules המעודכן.", true);
-    }
-  });
+  try { return vaultCtl.getActiveKeys(); }
+  catch { return { provider: "auto", gemini: "", groq: "", openrouter: "", updatedAt: "" }; }
 }
 
 function populateAiCfgUi() {
@@ -2430,18 +2285,19 @@ function populateAiCfgUi() {
   if ($("aiKeyGemini")) $("aiKeyGemini").value = c.gemini;
   if ($("aiKeyGroq")) $("aiKeyGroq").value = c.groq;
   if ($("aiKeyOpenRouter")) $("aiKeyOpenRouter").value = c.openrouter;
+  updateVaultButtonsVisibility();
 }
 
-function saveAiCfgFromUi() {
+async function saveAiCfgFromUi() {
   const cfg = {
     provider: $("aiProviderSelect")?.value || "auto",
     gemini: ($("aiKeyGemini")?.value || "").replace(/\s+/g, ""),
     groq: ($("aiKeyGroq")?.value || "").replace(/\s+/g, ""),
-    openrouter: ($("aiKeyOpenRouter")?.value || "").replace(/\s+/g, ""),
-    updatedAt: new Date().toISOString()
+    openrouter: ($("aiKeyOpenRouter")?.value || "").replace(/\s+/g, "")
   };
-  localStorage.setItem(STORAGE_AI_KEY, JSON.stringify(cfg));
-  return cfg;
+  const result = await vaultCtl.saveKeys(cfg);
+  if (result === "needs-unlock") openVaultUnlockModal(state.fb.user?.email || "");
+  return { cfg, result };
 }
 
 function extractAiJson(raw) {
@@ -2545,7 +2401,7 @@ async function runNutritionAi(systemPrompt, userPrompt, { imageBase64 = null } =
     try { return await runners[name](); }
     catch (err) { errs.push(`${name}: ${err.message}`); }
   }
-  throw new Error(`כל מנועי ה-AI נכשלו (${errs.join(" | ")}). מומלץ להזין מפתח Gemini חינמי בהגדרות.`);
+  throw new Error(`כל מנועי ה-AI נכשלו (${errs.join(" | ")}). מומלץ להזין מפתח Gemini חינמי בהגדרות${vaultCtl.isLocked() ? " — הכספת נעולה, בטל נעילה ב-'⚙️ מפתחות AI'" : ""}.`);
 }
 
 function getNutritionTargets() {
@@ -2702,6 +2558,7 @@ function renderCalorieTracker() {
 }
 
 function openManualFoodEditor(existing = null) {
+  if (state.editScope.type === "global") return showToast("רישום ארוחות זמין במרחב האישי בלבד.", true);
   openEditorModal({
     title: existing ? "✏️ עריכת רשומת אוכל" : "✍️ הוספת מאכל ידנית ליומן",
     fields: [
@@ -2736,6 +2593,8 @@ function openManualFoodEditor(existing = null) {
 }
 
 async function analyzeFoodWithAi(customText = null, customMeal = null) {
+  const epoch = scopeEpoch;
+  if (state.editScope.type === "global") return showToast("כלי מעקב ותזונה זמינים רק במרחב אישי.", true);
   if (!requireAuthForEdit(() => {})) return;
   const text = (customText !== null ? customText : $("aiFoodInput").value).trim();
   const imgB64 = customText !== null ? null : state.pendingFoodImgBase64;
@@ -2761,6 +2620,7 @@ async function analyzeFoodWithAi(customText = null, customMeal = null) {
 
   try {
     const { text: rawOut, engine } = await runNutritionAi(sysPrompt, userPrompt, { imageBase64: imgB64 });
+    if (epoch !== scopeEpoch) return;
     const parsed = extractAiJson(rawOut);
     state.data.calorieLogs = state.data.calorieLogs || [];
     state.data.calorieLogs.unshift({
@@ -2785,14 +2645,16 @@ async function analyzeFoodWithAi(customText = null, customMeal = null) {
     saveData(`🔥 נוסף: ${parsed.name || "מנה"} (${Math.round(Number(parsed.calories) || 0)} קק״ל)`);
     renderCalorieTracker();
   } catch (err) {
+    if (epoch !== scopeEpoch) return;
     statusEl.textContent = "";
     showToast(`❌ ${err.message}`, true);
   } finally {
     btn.disabled = false;
   }
 }
-
 async function analyzeDayWithAi() {
+  const epoch = scopeEpoch;
+  if (state.editScope.type === "global") return showToast("כלי מעקב ותזונה זמינים רק במרחב אישי.", true);
   const targets = getNutritionTargets();
   const dateStr = state.calorieDate || todayIso();
   const logs = (state.data.calorieLogs || []).filter((x) => x.date === dateStr);
@@ -2822,15 +2684,18 @@ async function analyzeDayWithAi() {
 
   try {
     const { text, engine } = await runNutritionAi(sysPrompt, userPrompt);
+    if (epoch !== scopeEpoch) return;
     box.innerHTML = `<strong>🧠 המלצת תזונאי AI (${escapeHtml(engine)}):</strong><div style="white-space:pre-line;margin-top:5px;">${escapeHtml(text)}</div>`;
   } catch (err) {
+    if (epoch !== scopeEpoch) return;
     box.textContent = `❌ ${err.message}`;
   } finally {
     btn.disabled = false;
   }
 }
-
 async function generateAiMealPlan() {
+  const epoch = scopeEpoch;
+  if (state.editScope.type === "global") return showToast("כלי מעקב ותזונה זמינים רק במרחב אישי.", true);
   if (!requireAuthForEdit(() => {})) return;
   const targets = getNutritionTargets();
   const focus = ($("aiPlanFocusInput")?.value || "").trim();
@@ -2850,6 +2715,7 @@ async function generateAiMealPlan() {
 
   try {
     const { text, engine } = await runNutritionAi(sysPrompt, userPrompt);
+    if (epoch !== scopeEpoch) return;
     const parsed = extractAiJson(text);
     if (!Array.isArray(parsed.meals) || !parsed.meals.length) throw new Error("התפריט שהתקבל ריק");
     state.data.aiMealPlans = state.data.aiMealPlans || [];
@@ -2880,13 +2746,13 @@ async function generateAiMealPlan() {
     saveData("✨ תפריט יומי מותאם נוצר ונשמר!");
     renderSavedMealPlans();
   } catch (err) {
+    if (epoch !== scopeEpoch) return;
     statusEl.textContent = "";
     showToast(`❌ ${err.message}`, true);
   } finally {
     btn.disabled = false;
   }
 }
-
 function renderSavedMealPlans() {
   const host = $("aiMealPlansList");
   if (!host) return;
@@ -3115,7 +2981,7 @@ function renderNutrition() {
   if (!meals.includes(state.activeRecipeMeal)) state.activeRecipeMeal = "הכל";
   const rPills = $("recipeFilterPills");
   rPills.innerHTML = meals.map((ml) => `
-    <button type="button" class="filter-pill ${ml === state.activeRecipeMeal ? "active" : ""}" data-rmeal="${escapeHtml(ml)}">${escapeHtml(ml)}</button>
+    <button type="button" class="filter-pill ${ml === state.activeRecipeMeal ? "active" : ""}" data-rmeal="${escapeHtml(ml)}">${escapeHtml(getCmsTextValue(`filter:meal:${ml}`, ml))}</button>
   `).join("");
   rPills.querySelectorAll("[data-rmeal]").forEach((b) => {
     b.onclick = () => {
@@ -3642,7 +3508,7 @@ function renderJournalAndHealth() {
             <h4 class="card-title">🩺 ${escapeHtml(c.doctor)}</h4>
             <span class="tag-pill">${escapeHtml(c.frequency)}</span>
           </div>
-          <p class="card-subtitle">ביקור אחרון: ${c.lastDate || "לא תועד"} • תור הבא: ${c.nextDate || "לא נקבע"}</p>
+          <p class="card-subtitle">ביקור אחרון: ${escapeHtml(c.lastDate || "לא תועד")} • תור הבא: ${escapeHtml(c.nextDate || "לא נקבע")}</p>
         </div>
         <div style="display:flex;gap:5px;">
           <button type="button" class="btn btn-xs btn-soft" data-edit-chk="${escapeHtml(c.id)}">✏️ עדכן</button>
@@ -3681,14 +3547,17 @@ function renderJournalAndHealth() {
 }
 
 function openCheckupEditor(existing = null) {
+  const pub = state.editScope.type === "global";
   openEditorModal({
     title: existing ? "✏️ עדכון ביקורת רפואית" : "➕ ביקורת רפואית חדשה",
     fields: [
       { name: "doctor", label: "רופא / בדיקה", value: existing?.doctor || "", required: true },
       { name: "frequency", label: "תדירות מומלצת", value: existing?.frequency || "פעם בשנה" },
-      { name: "lastDate", label: "תאריך ביקור אחרון", type: "date", value: existing?.lastDate || "" },
-      { name: "nextDate", label: "תאריך תור הבא", type: "date", value: existing?.nextDate || "" },
-      { name: "notes", label: "מדדים / הערות", type: "textarea", rows: 2, value: existing?.notes || "" }
+      ...(!pub ? [
+        { name: "lastDate", label: "תאריך ביקור אחרון", type: "date", value: existing?.lastDate || "" },
+        { name: "nextDate", label: "תאריך תור הבא", type: "date", value: existing?.nextDate || "" }
+      ] : []),
+      { name: "notes", label: pub ? "המלצה כללית (גלויה באתר לאחר פרסום)" : "מדדים / הערות", type: "textarea", rows: 2, value: existing?.notes || "" }
     ],
     onSave: (v) => {
       if (existing) Object.assign(existing, v);
@@ -3892,7 +3761,7 @@ function markStudioDirty(dirty = true) {
     st.textContent = "🟡 יש שינויים שטרם נשמרו — לחץ שמור";
     st.style.color = "var(--warm)";
   } else {
-    st.textContent = "☁️ כל השינויים נשמרו בענן ✓";
+    st.textContent = state.editScope.type === "global" ? "טיוטה מקומית — לא פורסמה" : "☁️ גיבוי אישי";
     st.style.color = "var(--accent)";
   }
 }
@@ -3916,9 +3785,6 @@ function updateStudioHeaderScope() {
   if (state.editScope.type === "global") {
     hint.textContent = "🌐 עורך כעת: האתר הכללי לכולם (כל מבקר וכל משתמש חדש יראה שינויים אלו)";
     if (quickGlobal) quickGlobal.hidden = true;
-  } else if (state.editScope.type === "other") {
-    hint.textContent = `👥 עורך כעת עבור המשתמש: ${state.editScope.label}`;
-    if (quickGlobal) quickGlobal.hidden = !state.isAdmin;
   } else {
     hint.textContent = "👤 עורך כעת: המרחב האישי שלך";
     if (quickGlobal) quickGlobal.hidden = !state.isAdmin;
@@ -3997,7 +3863,7 @@ function applyCurrentStudioTabToStateOnly() {
       warmLight: $("stWarmLight").value,
       radius: Number($("stRadius").value) || 18,
       fontScale: Number($("stFontScale").value) || 100,
-      customCss: $("stCustomCss").value
+      customCss: cms.theme?.customCss || ""
     };
   } else if (activeStudioTab === "legal" && $("stFooterText")) {
     cms.legal = {
@@ -4014,7 +3880,7 @@ function applyCurrentStudioTabToStateOnly() {
       enabled: $("stCustomCodeEnabled").checked,
       htmlTop: $("stCustomHtmlTop").value,
       htmlBottom: $("stCustomHtmlBottom").value,
-      js: $("stCustomJs").value
+      js: cms.customCode?.js || ""
     };
   } else if (activeStudioTab === "json" && $("stRawJsonArea")) {
     if (!studioHasUnsaved) return true;
@@ -4040,7 +3906,7 @@ function applyCurrentStudioTabToStateOnly() {
 async function saveCurrentStudioTab({ silent = false, rerender = true } = {}) {
   const valid = applyCurrentStudioTabToStateOnly();
   if (!valid) return false;
-  saveData("", { immediate: false });
+  if (!saveData("", { immediate: false })) return false;
   if (rerender) renderAll();
   const ok = await flushCloudSaveNow(!silent);
   if (ok) {
@@ -4110,11 +3976,10 @@ function renderSiteStudioTab(tab) {
         <div class="studio-card" style="border-color:var(--border-strong);">
           <h4>👑 סנכרון מהיר בין האתר האישי לאתר הכללי</h4>
           <p style="margin:0 0 9px;font-size:0.82rem;color:var(--text-muted);">
-            כדי שלא תתבלבל בין מרחבים: כל שינוי נשמר במרחב שמופיע בכותרת למעלה, ואפשר להעתיק בלחיצה אחת:
+            עריכות אישיות נשמרות בחשבון שלך. טיוטה ציבורית נשמרת במכשיר עד לפרסום מפורש; אין העתקה אוטומטית של תוכן אישי לאתר הכללי.
           </p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" id="stPublishToGlobalBtn" class="btn btn-xs btn-warm">🌐 פרסם את העיצוב והתוכן הנוכחי לכולם</button>
-            <button type="button" id="stSyncDesignFromGlobalBtn" class="btn btn-xs btn-soft">📥 משוך עיצוב והגדרות מהאתר הכללי לאישי</button>
+            ${state.editScope.type === "global" ? '<button type="button" id="stPublishToGlobalBtn" class="btn btn-xs btn-warm">🌐 פרסם טיוטה לכולם</button>' : '<button type="button" id="stSyncDesignFromGlobalBtn" class="btn btn-xs btn-soft">📥 משוך עיצוב והגדרות מהאתר הכללי לאישי</button>'}
           </div>
         </div>
       ` : ""}
@@ -4122,11 +3987,11 @@ function renderSiteStudioTab(tab) {
       <div class="studio-card">
         <h4>🏷️ זהות, כותרות וקישורי האתר</h4>
         <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
-          <img id="stLogoPreview" src="${escapeHtml(cms.brandIcon || "./icon.svg")}" alt="לוגו" class="studio-logo-preview">
+          <img id="stLogoPreview" src="${escapeHtml(safeImage(cms.brandIcon, "./icon.svg"))}" alt="לוגו" class="studio-logo-preview">
           <div style="flex:1;min-width:200px;">
             <label style="display:block;font-size:0.8rem;font-weight:700;color:var(--text-muted);margin-bottom:4px;">לוגו ואייקון האתר (קובץ או קישור)</label>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <input type="text" id="stBrandIconUrl" class="input-field" dir="ltr" style="flex:1;min-width:140px;" value="${escapeHtml(cms.brandIcon || "./icon.svg")}">
+              <input type="text" id="stBrandIconUrl" class="input-field" dir="ltr" style="flex:1;min-width:140px;" value="${escapeHtml(safeImage(cms.brandIcon, "./icon.svg"))}">
               <button type="button" id="stUploadLogoBtn" class="btn btn-xs btn-soft">📷 העלה תמונה</button>
               <button type="button" id="stResetLogoBtn" class="btn btn-xs">↩️ ברירת מחדל</button>
             </div>
@@ -4171,33 +4036,7 @@ function renderSiteStudioTab(tab) {
       $("stLogoPreview").src = "./icon.svg";
       markStudioDirty(true);
     };
-    $("stPublishToGlobalBtn")?.addEventListener("click", async () => {
-      if (!state.isAdmin || !state.fb.db || !state.fb.mod) return;
-      if (studioHasUnsaved) await saveCurrentStudioTab({ silent: true });
-      if (!confirm("לפרסם את הגרסה שמוצגת עכשיו לאתר הכללי שרואים כולם?")) return;
-      try {
-        const { doc, setDoc } = state.fb.mod.fsMod;
-        const cleanCopy = deepClone(state.data);
-        cleanCopy.updatedAt = new Date().toISOString();
-        cleanCopy.journalEntries = [];
-        cleanCopy.painLogs = [];
-        cleanCopy.calorieLogs = [];
-        cleanCopy.aiMealPlans = [];
-        cleanCopy.trash = [];
-        (cleanCopy.dailyPhases || []).forEach((ph) => (ph.items || []).forEach((it) => { it.done = false; }));
-        (cleanCopy.workouts || []).forEach((w) => (w.exercises || []).forEach((ex) => { ex.done = false; }));
-        if (new Blob([JSON.stringify(cleanCopy)]).size > 980000) {
-          showToast("⚠️ הנתונים חורגים ממגבלת 1MB (לרוב בגלל תמונות באנר כבדות) — הקטן תמונות לפני פרסום.", true);
-          return;
-        }
-        await setDoc(doc(state.fb.db, "lifeOsGlobal", "template"), cleanCopy);
-        state.globalTemplate = mergeWithDefaults(cleanCopy);
-        try { localStorage.setItem("MH-LIFEWISE_global_cache_v2", JSON.stringify(state.globalTemplate)); } catch (_) {}
-        showToast("🌐 פורסם בהצלחה לאתר הכללי לכולם ✓");
-      } catch (err) {
-        showToast(`❌ הפרסום נכשל: ${err.message}`, true);
-      }
-    });
+    $("stPublishToGlobalBtn")?.addEventListener("click", publishPublicTemplate);
     $("stSyncDesignFromGlobalBtn")?.addEventListener("click", async () => {
       if (!state.globalTemplate) return;
       state.data.cms = mergeCmsConfig(state.globalTemplate.cms);
@@ -4438,7 +4277,7 @@ function renderSiteStudioTab(tab) {
 
       <div class="studio-card">
         <h4>💻 CSS מותאם אישית</h4>
-        <textarea id="stCustomCss" rows="6" class="input-field studio-json-area" style="min-height:140px;" placeholder="/* למשל: .card { border-width: 2px; } */">${escapeHtml(th.customCss || "")}</textarea>
+        <p>ערכי CSS חופשיים אינם מורצים יותר. צבעים, עיגול פינות וגודל כתב נערכים כאן.</p>
       </div>
 
       <button type="button" id="stResetThemeBtn" class="btn btn-xs btn-danger">↩️ אפס עיצוב לברירת המחדל</button>
@@ -4460,11 +4299,11 @@ function renderSiteStudioTab(tab) {
         warmLight: $("stWarmLight").value,
         radius: Number($("stRadius").value),
         fontScale: Number($("stFontScale").value),
-        customCss: $("stCustomCss").value
+        customCss: cms.theme?.customCss || ""
       });
       markStudioDirty(true);
     };
-    ["stBgDark", "stSurfDark", "stTextDark", "stBgLight", "stSurfLight", "stTextLight", "stAccDark", "stAccLight", "stWarmDark", "stWarmLight", "stRadius", "stFontScale", "stCustomCss"].forEach((id) => {
+    ["stBgDark", "stSurfDark", "stTextDark", "stBgLight", "stSurfLight", "stTextLight", "stAccDark", "stAccLight", "stWarmDark", "stWarmLight", "stRadius", "stFontScale"].forEach((id) => {
       $(id).addEventListener("input", previewLive);
     });
     $("stResetThemeBtn").onclick = async () => {
@@ -4558,233 +4397,25 @@ function renderSiteStudioTab(tab) {
   }
 
   if (tab === "firebase") {
-    const cc = cms.customCode || { enabled: true, htmlTop: "", htmlBottom: "", js: "" };
-    const fbCfg = getActiveFirebaseConfig();
-    const projectId = fbCfg?.projectId || "mh-lifewise";
-    const defaultAdminEmails = (ADMIN_EMAILS || []).join(", ");
-
-    const buildRulesSnippet = (emailsCsv) => {
-      const list = String(emailsCsv || defaultAdminEmails)
-        .split(/[\s,;]+/)
-        .map((s) => s.trim().toLowerCase())
-        .filter(Boolean);
-      const cond = list.length
-        ? list.map((e) => `        request.auth.token.email == "${e}"`).join(" ||\n")
-        : '        request.auth.token.email == "meirhadad74@gmail.com"';
-      return `rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    function isSignedIn() {\n      return request.auth != null;\n    }\n\n    function isAdmin() {\n      return isSignedIn() && request.auth.token.email_verified == true && (\n${cond}\n      );\n    }\n\n    match /lifeOsGlobal/{docId} {\n      allow read: if true;\n      allow write: if isAdmin();\n    }\n\n    match /lifeOsUsers/{uid} {\n      allow read, write: if isSignedIn() && (request.auth.uid == uid || isAdmin());\n      match /private/{docId} {\n        allow read, write: if isSignedIn() && request.auth.uid == uid;\n      }\n    }\n\n    match /{document=**} {\n      allow read, write: if false;\n    }\n  }\n}`;
-    };
-
+    const cc = cms.customCode || {};
     body.innerHTML = `
-      <div class="studio-card" style="border-color:var(--border-strong);">
-        <h4>🔥 עורך מסמכי Firebase Firestore חי (עריכה ישירה בענן)</h4>
-        <p style="margin:0 0 10px;font-size:0.82rem;color:var(--text-muted);">
-          טען, ערוך ושמור ישירות את המסמכים השמורים ב-Firestore בלי גישה לקבצים.
-        </p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center;">
-          <select id="fbDocSelector" class="input-field" style="flex:1;min-width:210px;">
-            <option value="lifeOsGlobal::template">🌐 lifeOsGlobal / template (האתר הכללי לכולם)</option>
-            ${state.fb.user ? `<option value="lifeOsUsers::${escapeHtml(state.fb.user.uid)}">👤 lifeOsUsers / ${escapeHtml(state.fb.user.email || state.fb.user.uid)} (המרחב האישי שלי)</option>` : ""}
-          </select>
-          <button type="button" id="fbLoadDocBtn" class="btn btn-xs btn-soft">⬇️ טען מ-Firebase</button>
-          ${state.isAdmin ? `<button type="button" id="fbScanUsersBtn" class="btn btn-xs">🔄 טען כל המשתמשים</button>` : ""}
-        </div>
-        <div id="fbDocMetaInfo" style="font-size:0.78rem;color:var(--accent);margin-bottom:6px;font-weight:700;"></div>
-        <textarea id="fbDocCodeArea" class="input-field studio-json-area" style="min-height:220px;" placeholder="לחץ '⬇️ טען מ-Firebase' כדי לטעון את המסמך הנבחר..."></textarea>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
-          <button type="button" id="fbSaveDocDirectBtn" class="btn btn-xs btn-primary">🔥 שמור ישירות ל-Firebase</button>
-          <button type="button" id="fbFormatDocBtn" class="btn btn-xs btn-soft">✨ סדר פורמט</button>
-          <button type="button" id="fbCopyDocBtn" class="btn btn-xs">📋 העתק</button>
-          ${state.isAdmin ? `<button type="button" id="fbDeleteDocBtn" class="btn btn-xs btn-danger">🗑️ מחק מסמך משתמש</button>` : ""}
-        </div>
-      </div>
-
       <div class="studio-card">
-        <h4>⚡ קוד חי בענן (HTML ו-JavaScript שנשמרים ב-Firebase)</h4>
-        <p style="margin:0 0 8px;font-size:0.81rem;color:var(--text-muted);">
-          קוד זה נשמר בתוך ה-Firebase ורץ אוטומטית אצל כל מבקר. במקרה של שגיאת קוד ניתן תמיד להיכנס עם <code>?safemode=1</code> בכתובת כדי לעקוף קוד מותאם.
-        </p>
-        <label class="studio-check-label" style="margin-bottom:10px;">
-          <input type="checkbox" id="stCustomCodeEnabled" ${cc.enabled !== false ? "checked" : ""}> הפעל קוד HTML / JS מותאם אישית
-        </label>
-        <div class="form-group">
-          <label>HTML מותאם בראש הדף (מתחת לסרגל העליון)</label>
-          <textarea id="stCustomHtmlTop" rows="3" class="input-field studio-json-area" style="min-height:76px;" placeholder="<!-- למשל: <div class='card'>הודעה או ווידג׳ט מותאם</div> -->">${escapeHtml(cc.htmlTop || "")}</textarea>
-        </div>
-        <div class="form-group">
-          <label>HTML מותאם בתחתית הדף (מעל הפוטר)</label>
-          <textarea id="stCustomHtmlBottom" rows="3" class="input-field studio-json-area" style="min-height:76px;" placeholder="<!-- HTML מותאם בתחתית -->">${escapeHtml(cc.htmlBottom || "")}</textarea>
-        </div>
-        <div class="form-group" style="margin-bottom:8px;">
-          <label>JavaScript חי (מקבל <code>api</code> עם <code>state, saveData, renderAll, showToast, switchTab</code>)</label>
-          <textarea id="stCustomJs" rows="5" class="input-field studio-json-area" style="min-height:110px;" placeholder="// למשל: console.log('MH-LIFEWISE live', api.state.activeTab);">${escapeHtml(cc.js || "")}</textarea>
-        </div>
-        <button type="button" id="stTestCustomJsBtn" class="btn btn-xs btn-soft">▶️ הרץ ובדוק JS עכשיו</button>
+        <h4>☁️ Google ו-Firebase</h4>
+        <p>החשבון שלך מחובר באמצעות Google. רק בעל החשבון יכול לקרוא או לשנות את הגיבוי האישי ואת הכספת שלו. הרשאת מנהל אתר אינה מעניקה גישה לנתוני משתמשים.</p>
+        <p>הוראות לבעל האתר נמצאות בקובץ <code>FIREBASE-SETUP-HE.md</code> המצורף לחבילת האתר.</p>
+        ${state.editScope.type === "global" ? '<p>פרסום טיוטה משפיע על האתר הציבורי. לפני פרסום יש לבדוק שאין בטיוטה תוכן פרטי.</p><button type="button" class="btn btn-xs" id="legacyGlobalBtn">פתח תבנית ציבורית קודמת כטיוטה לבדיקה</button>' : ''}
       </div>
-
       <div class="studio-card">
-        <h4>⚙️ הגדרות חיבור Firebase (<code>firebase-config.js</code>) וחוקי אבטחה (<code>firestore.rules</code>)</h4>
-        <div class="form-group">
-          <label>Firebase Config JSON (נשמר בדפדפן ודורס את ברירת המחדל)</label>
-          <textarea id="stFbConfigEditor" rows="4" class="input-field studio-json-area" style="min-height:105px;">${escapeHtml(fbCfg ? JSON.stringify(fbCfg, null, 2) : "")}</textarea>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-            <button type="button" id="stSaveFbConfigBtn" class="btn btn-xs btn-soft">💾 שמור Config והתחבר מחדש</button>
-            <button type="button" id="stResetFbConfigBtn" class="btn btn-xs">↩️ אפס ל-Config ברירת מחדל</button>
-          </div>
-        </div>
-        <hr class="legal-divider">
-        <div class="form-group" style="margin-bottom:6px;">
-          <label>כתובות אדמין לחוקי <code>firestore.rules</code> (מופרדות בפסיק)</label>
-          <input id="stRulesAdminEmails" class="input-field" dir="ltr" value="${escapeHtml(defaultAdminEmails)}">
-        </div>
-        <div class="form-group" style="margin-bottom:8px;">
-          <label>קוד <code>firestore.rules</code> מוכן לפרסום (Firebase מחייב פרסום חוקי אבטחה דרך ה-Console מטעמי אבטחה)</label>
-          <textarea id="stFirestoreRulesArea" rows="6" class="input-field studio-json-area" style="min-height:140px;">${escapeHtml(buildRulesSnippet(defaultAdminEmails))}</textarea>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" id="stCopyRulesBtn" class="btn btn-xs btn-soft">📋 העתק firestore.rules</button>
-          <a href="https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/firestore/rules" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-primary">🔗 פתח Rules ב-Firebase Console ↗</a>
-          <a href="https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/firestore/data" target="_blank" rel="noopener noreferrer" class="btn btn-xs">📂 פתח Firestore Data ↗</a>
-        </div>
-      </div>
-    `;
-
-    const loadSelectedFbDoc = async () => {
-      if (!state.fb.db || !state.fb.mod) return showToast("⚠️ אין חיבור פעיל ל-Firebase", true);
-      const [col, docId] = ($("fbDocSelector").value || "").split("::");
-      if (!col || !docId) return;
-      $("fbDocMetaInfo").textContent = "⏳ טוען מסמך ישירות מ-Firebase...";
-      try {
-        const { doc, getDoc } = state.fb.mod.fsMod;
-        const snap = await getDoc(doc(state.fb.db, col, docId));
-        if (!snap.exists()) {
-          $("fbDocCodeArea").value = "{}";
-          $("fbDocMetaInfo").textContent = `ℹ️ המסמך ${col}/${docId} עדיין לא קיים בענן.`;
-          return;
-        }
-        const jsonText = JSON.stringify(snap.data(), null, 2);
-        const kb = (new Blob([jsonText]).size / 1024).toFixed(1);
-        $("fbDocCodeArea").value = jsonText;
-        $("fbDocMetaInfo").textContent = `✅ נטען: ${col}/${docId} • משקל: ${kb} KB מתוך 1000 KB`;
-      } catch (err) {
-        $("fbDocMetaInfo").textContent = `❌ שגיאת טעינה: ${err.message}`;
-      }
-    };
-
-    $("fbLoadDocBtn").onclick = loadSelectedFbDoc;
-    $("fbDocSelector").onchange = loadSelectedFbDoc;
-    $("fbScanUsersBtn")?.addEventListener("click", async () => {
-      if (!state.isAdmin || !state.fb.db || !state.fb.mod) return;
-      try {
-        const { collection, getDocs } = state.fb.mod.fsMod;
-        const snap = await getDocs(collection(state.fb.db, "lifeOsUsers"));
-        const sel = $("fbDocSelector");
-        sel.innerHTML = `<option value="lifeOsGlobal::template">🌐 lifeOsGlobal / template (האתר הכללי לכולם)</option>` +
-          snap.docs.map((d) => {
-            const u = d.data() || {};
-            return `<option value="lifeOsUsers::${escapeHtml(d.id)}">👤 lifeOsUsers / ${escapeHtml(u.ownerEmail || u.ownerName || d.id)}</option>`;
-          }).join("");
-        showToast(`✅ נטענו ${snap.docs.length} מסמכי משתמשים מ-Firebase`);
-      } catch (err) {
-        showToast(`❌ שגיאה: ${err.message}`, true);
-      }
-    });
-
-    $("fbFormatDocBtn").onclick = () => {
-      try {
-        const p = JSON.parse($("fbDocCodeArea").value);
-        $("fbDocCodeArea").value = JSON.stringify(p, null, 2);
-        const kb = (new Blob([$("fbDocCodeArea").value]).size / 1024).toFixed(1);
-        $("fbDocMetaInfo").textContent = `✅ JSON תקין • משקל: ${kb} KB / 1000 KB`;
-      } catch (err) {
-        $("fbDocMetaInfo").textContent = `❌ שגיאת תחביר JSON: ${err.message}`;
-      }
-    };
-    $("fbCopyDocBtn").onclick = async () => {
-      try { await navigator.clipboard.writeText($("fbDocCodeArea").value); showToast("📋 קוד המסמך הועתק"); }
-      catch { showToast("לא ניתן להעתיק אוטומטית", true); }
-    };
-    $("fbSaveDocDirectBtn").onclick = async () => {
-      if (!state.fb.db || !state.fb.mod) return showToast("⚠️ אין חיבור פעיל ל-Firebase", true);
-      const [col, docId] = ($("fbDocSelector").value || "").split("::");
-      if (!col || !docId) return;
-      try {
-        const parsed = JSON.parse($("fbDocCodeArea").value);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("המסמך חייב להיות אובייקט JSON");
-        const bytes = new Blob([JSON.stringify(parsed)]).size;
-        if (bytes > 980000) throw new Error(`חריגה ממגבלת 1MB (${(bytes / 1024).toFixed(1)} KB)`);
-        if (!confirm(`לשמור את הקוד ישירות למסמך ${col}/${docId} ב-Firebase?`)) return;
-        const { doc, setDoc } = state.fb.mod.fsMod;
-        await setDoc(doc(state.fb.db, col, docId), parsed);
-        $("fbDocMetaInfo").textContent = `🔥 נשמר ישירות ל-Firebase (${col}/${docId}) • ${(bytes / 1024).toFixed(1)} KB ✓`;
-        showToast(`🔥 המסמך ${col}/${docId} עודכן ישירות ב-Firebase ✓`);
-        if (col === "lifeOsGlobal" && docId === "template") {
-          state.globalTemplate = mergeWithDefaults(parsed);
-          if (state.editScope.type === "global") {
-            state.data = deepClone(state.globalTemplate);
-            studioEntrySnapshot = deepClone(state.data);
-            renderAll();
-          }
-        } else if (col === "lifeOsUsers" && state.editScope.uid === docId) {
-          state.data = mergeWithDefaults(parsed.data ? parsed.data : parsed);
-          studioEntrySnapshot = deepClone(state.data);
-          renderAll();
-        }
-      } catch (err) {
-        $("fbDocMetaInfo").textContent = `❌ שגיאת שמירה: ${err.message}`;
-        showToast(`❌ ${err.message}`, true);
-      }
-    };
-    $("fbDeleteDocBtn")?.addEventListener("click", async () => {
-      if (!state.isAdmin || !state.fb.db || !state.fb.mod) return;
-      const [col, docId] = ($("fbDocSelector").value || "").split("::");
-      if (col !== "lifeOsUsers") return showToast("⚠️ לא ניתן למחוק את המסמך הכללי של האתר", true);
-      if (!confirm(`למחוק לצמיתות את מסמך המשתמש ${col}/${docId} מ-Firebase?`)) return;
-      try {
-        const { doc, deleteDoc } = state.fb.mod.fsMod;
-        await deleteDoc(doc(state.fb.db, col, docId));
-        $("fbDocCodeArea").value = "";
-        $("fbDocMetaInfo").textContent = `🗑️ המסמך ${col}/${docId} נמחק מ-Firebase.`;
-        showToast("🗑️ המסמך נמחק מ-Firebase");
-      } catch (err) {
-        showToast(`❌ המחיקה נכשלה: ${err.message}`, true);
-      }
-    });
-
-    $("stTestCustomJsBtn").onclick = () => {
-      applyCurrentStudioTabToStateOnly();
-      applyCmsCustomCode(true);
-      showToast("▶️ הקוד הורץ לבדיקה (לחץ שמור כדי לשמור ב-Firebase)");
-    };
-
-    $("stSaveFbConfigBtn").onclick = () => {
-      try {
-        const parsed = JSON.parse($("stFbConfigEditor").value.trim());
-        if (!parsed.apiKey || !parsed.projectId) throw new Error("חסר apiKey או projectId");
-        localStorage.setItem("MH-LIFEWISE_firebase_cfg_v1", JSON.stringify(parsed));
-        localStorage.removeItem("mh_life_firebase_cfg_v1");
-        showToast("✅ הגדרות Firebase נשמרו — מרענן להתחברות...");
-        setTimeout(() => location.reload(), 650);
-      } catch (err) { showToast(`❌ JSON לא תקין: ${err.message}`, true); }
-    };
-    $("stResetFbConfigBtn").onclick = () => {
-      localStorage.removeItem("MH-LIFEWISE_firebase_cfg_v1");
-      localStorage.removeItem("mh_life_firebase_cfg_v1");
-      showToast("↩️ אופס להגדרות ברירת המחדל — מרענן...");
-      setTimeout(() => location.reload(), 650);
-    };
-    $("stRulesAdminEmails").addEventListener("input", (e) => {
-      $("stFirestoreRulesArea").value = buildRulesSnippet(e.target.value);
-    });
-    $("stCopyRulesBtn").onclick = async () => {
-      try { await navigator.clipboard.writeText($("stFirestoreRulesArea").value); showToast("📋 קוד firestore.rules הועתק!"); }
-      catch { showToast("לא ניתן להעתיק אוטומטית", true); }
-    };
-
-    ["stCustomCodeEnabled", "stCustomHtmlTop", "stCustomHtmlBottom", "stCustomJs"].forEach((id) => {
-      $(id)?.addEventListener("input", () => markStudioDirty(true));
-      $(id)?.addEventListener("change", () => markStudioDirty(true));
-    });
-    setTimeout(loadSelectedFbDoc, 60);
+        <h4>✍️ בלוקים של טקסט מעוצב</h4>
+        <p>HTML מוגבל לכותרות, פסקאות ורשימות. קוד JavaScript, סגנונות CSS חופשיים, שדות וקישורים מוטמעים אינם מורצים, כדי להגן על הנתונים של המבקרים.</p>
+        <label class="studio-check-label"><input type="checkbox" id="stCustomCodeEnabled" ${cc.enabled !== false ? "checked" : ""}>הצג בלוקים מותאמים</label>
+        <label for="stCustomHtmlTop">בלוק עליון</label>
+        <textarea id="stCustomHtmlTop" class="input-field" dir="ltr" rows="4">${escapeHtml(cc.htmlTop || "")}</textarea>
+        <label for="stCustomHtmlBottom">בלוק תחתון</label>
+        <textarea id="stCustomHtmlBottom" class="input-field" dir="ltr" rows="4">${escapeHtml(cc.htmlBottom || "")}</textarea>
+      </div>`;
+    bindDirtyTracking();
+    $("legacyGlobalBtn")?.addEventListener("click", importLegacyPublicDraft);
     return;
   }
 
@@ -4859,14 +4490,7 @@ function compressImage(file, maxW = 900, quality = 0.72) {
 }
 
 function exportJson() {
-  const payload = {
-    ...deepClone(state.data),
-    _personalBackup: {
-      aiCfg: getAiCfg(),
-      uiPrefs: buildUiPrefsPayload()
-    }
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+  const blob = new Blob([JSON.stringify(state.data, null, 2)], { type: "application/json;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `MH-LIFEWISE-Backup-${todayIso()}.json`;
@@ -4940,19 +4564,24 @@ function exportTxt() {
 // =========================================================================
 async function initFirebaseCloud() {
   const cfg = getActiveFirebaseConfig();
-  $("firebaseCfgTextarea").value = cfg ? JSON.stringify(cfg, null, 2) : "";
   if (!cfg) { updateAuthAndScopeUi(); return; }
 
   try {
     const [appMod, authMod, fsMod] = await Promise.all([
-      import("https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js"),
-      import("https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js"),
-      import("https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js")
+      import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js"),
+      import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js"),
+      import("https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js")
     ]);
     state.fb.mod = { appMod, authMod, fsMod };
     state.fb.app = appMod.initializeApp(cfg);
     state.fb.auth = authMod.getAuth(state.fb.app);
     state.fb.db = fsMod.getFirestore(state.fb.app);
+    // הרצת בדיקות מקומית בלבד: ?fbemulator=1 על localhost מחבר לאמולטורי Firebase
+    if ((location.hostname === "127.0.0.1" || location.hostname === "localhost")
+        && new URLSearchParams(location.search).get("fbemulator") === "1") {
+      authMod.connectAuthEmulator(state.fb.auth, "http://127.0.0.1:9099", { disableWarnings: true });
+      fsMod.connectFirestoreEmulator(state.fb.db, "127.0.0.1", 8788);
+    }
     state.fb.initError = "";
 
     authMod.getRedirectResult(state.fb.auth).then((res) => {
@@ -4963,52 +4592,68 @@ async function initFirebaseCloud() {
       }
     });
 
-    // 1. האזנה לתבנית הכללית הציבורית (לאורחים בלבד — מצב global מנוהל בלעדית דרך unsubDoc כדי למנוע דריסות)
-    const globalRef = fsMod.doc(state.fb.db, "lifeOsGlobal", "template");
+    const globalRef = fsMod.doc(state.fb.db, "lifeOsGlobal", PUBLIC_TEMPLATE_ID);
     state.fb.unsubGlobal = fsMod.onSnapshot(globalRef, (snap) => {
-      if (snap.exists()) {
-        state.globalTemplate = mergeWithDefaults(snap.data());
-        if (state.editScope.type === "guest") {
-          state.data = deepClone(state.globalTemplate);
-          renderAll();
-        }
-      }
-    }, () => {});
-
-    // 2. מעקב אחרי משתמש Google מחובר
-    authMod.onAuthStateChanged(state.fb.auth, async (user) => {
-      state.fb.user = user;
-      state.isAdmin = Boolean(user && isAdminEmail(user.email));
-      if (state.fb.unsubDoc) { state.fb.unsubDoc(); state.fb.unsubDoc = null; }
-      if (state.fb.unsubVault) { state.fb.unsubVault(); state.fb.unsubVault = null; }
-      state.fb.vaultLoaded = false;
-
-      if (user) {
-        closeModal("authRequiredModal", { skipHistoryBack: true });
-        let initialScope = { type: "personal", uid: user.uid, label: user.displayName || user.email };
-        if (state.isAdmin) {
-          try {
-            localStorage.setItem(STORAGE_ADMIN_KNOWN_KEY, "1");
-            const savedAdminScope = localStorage.getItem(STORAGE_ADMIN_SCOPE_KEY);
-            if (savedAdminScope === "global") {
-              initialScope = { type: "global", uid: null, label: "האתר הכללי" };
-            }
-          } catch (_) {}
-          closeModal("legalNoticeModal", { skipHistoryBack: true });
-        }
-        startPrivateVaultSync(user.uid);
-        await switchEditScope(initialScope);
-        if (state.pendingPostLoginEdit) {
-          state.pendingPostLoginEdit = false;
-          setEditMode(true);
-        }
-      } else {
-        setEditMode(false);
-        state.editScope = { type: "guest", uid: null, label: "תצוגת אורח" };
+      state.globalTemplate = snap.exists()
+        ? mergeWithDefaults(publicTemplate(snap.data()))
+        : deepClone(DEFAULT_LIFE_DATA);
+      if (state.editScope.type === "guest") {
+        state.data = getGuestData();
+        renderAll();
+      } else if (state.editScope.type === "personal" && state.cloudSyncStatus === "ready" && !state.editMode && !studioHasUnsaved) {
         state.data = deepClone(state.globalTemplate);
         renderAll();
       }
+    }, () => {});
+
+    authMod.onAuthStateChanged(state.fb.auth, async (user) => {
+      const authEpoch = ++accountAuthEpoch;
+      changingScope = false;
+      parkCurrentScope();
+      state.fb.user = null;
+      state.isAdmin = false;
+      authAdminUnsub?.();
+      authAdminUnsub = null;
+      vaultCtl.handleSignOut();
+      state.editScope = { type: "guest", uid: null, label: "תצוגת אורח" };
+      state.data = getGuestData();
+      loadLocalUiInScope(null);
+      updateCloudSyncUi("idle");
       updateAuthAndScopeUi();
+      renderAll();
+      if (!user) { state.pendingPostLoginEdit = false; return; }
+      // The app only accepts a verified Google provider session. Rules verify the same independently.
+      let token;
+      try { token = await user.getIdTokenResult(); } catch (_) { return; }
+      if (authEpoch !== accountAuthEpoch) return;
+      if (token.signInProvider !== "google.com" || !user.emailVerified) {
+        showToast("הענן זמין בחשבון Google מאומת בלבד.", true);
+        await authMod.signOut(state.fb.auth);
+        return;
+      }
+      state.fb.user = user;
+      const roleRef = fsMod.doc(state.fb.db, ADMIN_ROLES, user.uid);
+      const setRole = (snap) => {
+        if (authEpoch !== accountAuthEpoch || snap.metadata.fromCache) return;
+        state.isAdmin = snap.exists() && snap.data().enabled === true;
+        if (!state.isAdmin && state.editScope.type === "global") {
+          const authEpochAtRevocation = accountAuthEpoch;
+          setEditMode(false);
+          queueMicrotask(() => { if (authEpochAtRevocation === accountAuthEpoch && !changingScope) switchEditScope({ type: "personal", uid: user.uid }); });
+        }
+        if (state.isAdmin) closeModal("legalNoticeModal", { skipHistoryBack: true });
+        updateAuthAndScopeUi();
+      };
+      authAdminUnsub = fsMod.onSnapshot(roleRef, setRole, () => {});
+      closeModal("authRequiredModal", { skipHistoryBack: true });
+      await switchEditScope({ type: "personal", uid: user.uid });
+      if (authEpoch !== accountAuthEpoch) return;
+      vaultCtl.attachCloud(fsMod, state.fb.db);
+      vaultCtl.handleSignIn(user);
+      if (authEpoch === accountAuthEpoch && state.pendingPostLoginEdit) {
+        state.pendingPostLoginEdit = false;
+        if (canEditNow()) setEditMode(true);
+      }
     });
   } catch (err) {
     state.fb.initError = err?.message || String(err);
@@ -5016,99 +4661,309 @@ async function initFirebaseCloud() {
   }
 }
 
+function getGuestData() {
+  const fresh = deepClone(state.globalTemplate);
+  if (!localStorage.getItem(STORAGE_GUEST_KEY)) return fresh;
+  const guest = loadScopedLocalData(STORAGE_GUEST_KEY);
+  const copyTick = (rows, old) => {
+    const done = new Map((old || []).map((r) => [r.id, r.done]));
+    for (const row of rows || []) if (done.has(row.id)) row.done = Boolean(done.get(row.id));
+  };
+  for (const ph of fresh.dailyPhases) copyTick(ph.items, guest.dailyPhases.find((r) => r.id === ph.id)?.items);
+  for (const w of fresh.workouts) copyTick(w.exercises, guest.workouts.find((r) => r.id === w.id)?.exercises);
+  for (const cl of fresh.checklists) copyTick(cl.items, guest.checklists.find((r) => r.id === cl.id)?.items);
+  for (const k of ["userWeightKg", "userHeightCm", "userAge", "userGender", "activityLevel", "userGoal", "dietPrefs"]) {
+    fresh.meta[k] = guest.meta[k];
+  }
+  return fresh;
+}
+
+function parkCurrentScope() {
+  ++scopeEpoch;
+  confirmedPersonalScope = false;
+  state.activeSavePromise = null;
+  state.pendingBannerKey = null;
+  stopBreathing();
+  clearInterval(state.timerIntervalId);
+  state.timerRunning = false;
+  state.timerSeconds = state.timerInitial = 1500;
+  updateTimerDisplay();
+  clearInterval(state.restIntervalId);
+  if ($("restTimerDock")) $("restTimerDock").hidden = true;
+  clearTimeout(state.cloudSaveTimer);
+  state.cloudSaveTimer = null;
+  state.fb.unsubDoc?.();
+  state.fb.unsubDoc = null;
+  setEditMode(false);
+  closeCmsQuickMenu();
+  // Do not let a form or an asynchronous result from one account appear in the next.
+  for (const el of document.querySelectorAll(".modal-backdrop.open:not(#legalNoticeModal):not(#authRequiredModal)")) {
+    closeModal(el.id, { skipHistoryBack: true });
+  }
+  studioEntrySnapshot = null;
+  lastJsonRollbackSnapshot = null;
+  studioHasUnsaved = false;
+  studioTouchedCloud = false;
+  if ($("siteStudioBody")) $("siteStudioBody").replaceChildren();
+  if ($("editorModalFields")) $("editorModalFields").replaceChildren();
+  currentEditorOnSubmit = null;
+  if ($("cloudUserBox")) $("cloudUserBox").replaceChildren();
+  if ($("headerUserAvatar")) $("headerUserAvatar").removeAttribute("src");
+  $("globalSearchInput").value = "";
+  runGlobalSearch("");
+  for (const form of document.querySelectorAll("main form")) form.reset();
+  for (const id of ["aiFoodInput", "aiPlanFocusInput", "vaultPass1", "vaultPass2", "vaultUnlockPass", "aiKeyGemini", "aiKeyGroq", "aiKeyOpenRouter"]) {
+    if ($(id)) $(id).value = "";
+  }
+  for (const id of ["aiFoodStatus", "aiPlanStatus", "aiDayAdviceBox"]) if ($(id)) $(id).textContent = "";
+  if ($("aiDayAdviceBox")) $("aiDayAdviceBox").hidden = true;
+  state.pendingFoodImgBase64 = null;
+  if ($("aiFoodImgPreview")) $("aiFoodImgPreview").removeAttribute("src");
+  if ($("aiFoodImgPreviewWrap")) $("aiFoodImgPreviewWrap").hidden = true;
+}
+
 async function switchEditScope(nextScope) {
-  if (!state.fb.db || !state.fb.mod || !state.fb.user) return;
-  // שומר כל שינוי ממתין במרחב הקודם לפני מעבר
-  if (state.editScope.type !== "guest" && (state.cloudSyncStatus === "dirty" || state.cloudSyncStatus === "saving")) {
-    await flushCloudSaveNow(false);
-  }
+  const { user, db, mod } = state.fb;
+  if (!db || !mod || !user || changingScope) return false;
+  if (nextScope.type === "global" ? !state.isAdmin : nextScope.type !== "personal" || nextScope.uid !== user.uid) return false;
+  if (studioHasUnsaved && !confirm("יש שינויים שטרם נשמרו בטופס. לעבור ולסגור אותו?")) return false;
+  const authEpoch = accountAuthEpoch;
+  changingScope = true;
+  try {
+    if (state.editScope.type === "personal" && isLocalDirty()) await flushCloudSaveNow(false);
+    if (authEpoch !== accountAuthEpoch || (nextScope.type === "global" && !state.isAdmin)) return false;
+    const wasEditing = state.editMode;
+    parkCurrentScope();
+    const epoch = scopeEpoch;
+    const { doc, onSnapshot, getDocFromServer } = mod.fsMod;
+    state.editScope = { ...nextScope, label: nextScope.type === "global" ? "האתר הכללי" : (user.displayName || user.email) };
+    const scopeKey = getCurrentStorageKey();
+    const isGlobal = nextScope.type === "global";
+    loadLocalUiInScope(user.uid, isGlobal);
+    const targetRef = isGlobal ? doc(db, "lifeOsGlobal", PUBLIC_TEMPLATE_ID) : doc(db, "lifeOsUsers", user.uid);
+    updateCloudSyncUi("idle");
+    if (isGlobal) {
+      let draft = null;
+      try { draft = JSON.parse(localStorage.getItem(scopeKey) || "null"); } catch (_) {}
+      state.data = draft?.data ? mergeWithDefaults(draft.data) : deepClone(state.globalTemplate);
+      publicBase = typeof draft?.base === "string" ? draft.base : null;
+      if (!draft?.data) {
+        const snap = await getDocFromServer(targetRef).catch(() => null);
+        if (epoch !== scopeEpoch || authEpoch !== accountAuthEpoch || !state.isAdmin) return false;
+        if (snap?.exists()) {
+          publicBase = snap.data().updatedAt || null;
+          state.data = mergeWithDefaults(publicTemplate(snap.data()));
+        }
+      }
+      changingScope = false;
+      updateCloudSyncUi("draft");
+      updateAuthAndScopeUi();
+      renderAll();
+      setEditMode(true);
+      return true;
+    }
 
-  const { doc, onSnapshot, setDoc } = state.fb.mod.fsMod;
-  if (state.fb.unsubDoc) { state.fb.unsubDoc(); state.fb.unsubDoc = null; }
-
-  state.editScope = nextScope;
-  if (state.editMode) pendingEditSnapshotRefresh = true;
-  if (state.isAdmin && (nextScope.type === "global" || nextScope.type === "personal")) {
-    try { localStorage.setItem(STORAGE_ADMIN_SCOPE_KEY, nextScope.type); } catch (_) {}
-  }
-
-  const scopeKey = getCurrentStorageKey();
-  const cachedLocal = loadScopedLocalData(scopeKey);
-  if (localStorage.getItem(scopeKey)) {
-    state.data = cachedLocal;
-    if (pendingEditSnapshotRefresh) editSessionSnapshot = deepClone(state.data);
+    const hasLocal = Boolean(localStorage.getItem(scopeKey));
+    state.data = hasLocal ? loadScopedLocalData(scopeKey) : deepClone(state.globalTemplate);
+    confirmedPersonalScope = hasLocal;
     renderAll();
+    changingScope = false;
+    updateAuthAndScopeUi();
+    state.fb.unsubDoc = onSnapshot(targetRef, { includeMetadataChanges: true }, (snap) => {
+      if (epoch !== scopeEpoch || snap.metadata.hasPendingWrites) return;
+      if (snap.metadata.fromCache && !snap.exists()) return;
+      const raw = snap.exists() ? snap.data() : null;
+      const remote = raw?.data || raw;
+      confirmedPersonalScope = true;
+      if (isLocalDirty(scopeKey)) {
+        if (snap.metadata.fromCache || state.activeSavePromise) return;
+        if (state.cloudSyncStatus === "idle") scheduleCloudSave();
+      } else if (!studioHasUnsaved && !$("editorModal")?.classList.contains("open")) {
+        state.data = remote ? mergeWithDefaults(remote) : deepClone(state.globalTemplate);
+        if (state.editMode && !editSessionDirty) editSessionSnapshot = deepClone(state.data);
+        if (remote) try { localStorage.setItem(scopeKey, JSON.stringify(state.data)); } catch (_) {}
+        restoreCloudPrefs(raw);
+        updateCloudSyncUi(snap.metadata.fromCache ? "idle" : (remote ? "saved" : "ready"));
+        renderAll();
+      }
+      updateAuthAndScopeUi();
+      if (state.pendingPostLoginEdit || wasEditing) {
+        state.pendingPostLoginEdit = false;
+        if (!state.editMode && canEditNow()) setEditMode(true);
+      }
+    }, (err) => {
+      if (epoch !== scopeEpoch) return;
+      updateCloudSyncUi("error", err?.code || err?.message);
+      showToast("⚠️ הגיבוי האישי לא נטען. בדוק חיבור ופרסום של firestore.rules.", true);
+    });
+    return true;
+  } finally { if (authEpoch === accountAuthEpoch) changingScope = false; }
+}
+
+async function publishPublicTemplate() {
+  if (!state.isAdmin || state.editScope.type !== "global" || state.publicPublishPending) return false;
+  if (!confirm("לפרסם את הטיוטה הציבורית לכל מי שנכנס לאתר? ודא שבדקת את התוכן והקישורים ושאין בהם מידע אישי.")) return false;
+  if (studioHasUnsaved && !applyCurrentStudioTabToStateOnly()) return false;
+  const epoch = scopeEpoch;
+  const { doc, runTransaction } = state.fb.mod.fsMod;
+  const ref = doc(state.fb.db, "lifeOsGlobal", PUBLIC_TEMPLATE_ID);
+  const payload = { ...publicTemplate(state.data), updatedAt: new Date().toISOString() };
+  if (!withinCloudLimit(payload)) return false;
+  const base = publicBase;
+  state.publicPublishPending = true;
+  try {
+    await runTransaction(state.fb.db, async (tx) => {
+      const snap = await tx.get(ref);
+      const revision = snap.exists() ? (snap.data().updatedAt || null) : null;
+      if (revision !== base) throw new Error("התבנית בענן השתנתה. ייצא את הטיוטה כ-JSON, טען את הגרסה העדכנית ורק לאחר מיזוג פרסם שוב.");
+      if (epoch !== scopeEpoch || !state.isAdmin) throw new Error("מרחב העריכה השתנה");
+      tx.set(ref, payload);
+    });
+    if (epoch !== scopeEpoch) return true;
+    publicBase = payload.updatedAt;
+    state.globalTemplate = mergeWithDefaults(payload);
+    // Save the current draft against the new base, even if edits were made while publishing.
+    try { localStorage.setItem(getCurrentStorageKey(), JSON.stringify({ base: publicBase, data: publicTemplate(state.data) })); } catch (_) {}
+    markStudioDirty(false);
+    const { updatedAt, ...sent } = payload;
+    updateCloudSyncUi(JSON.stringify(sent) === JSON.stringify(publicTemplate(state.data)) ? "published" : "draft");
+    showToast("🌐 הגרסה ששלחת פורסמה לאתר הכללי ✓");
+    return true;
+  } catch (err) { showToast(`❌ הפרסום לא הושלם: ${err.message}`, true); return false; }
+  finally { state.publicPublishPending = false; }
+}
+
+async function importLegacyPublicDraft() {
+  if (!state.isAdmin || state.editScope.type !== "global") return;
+  if (!confirm("להחליף את הטיוטה הנוכחית בעותק מסונן של התבנית הציבורית הישנה? העותק לא יפורסם. בדוק את תוכנו לפני פרסום.")) return;
+  const epoch = scopeEpoch;
+  try {
+    const { doc, getDocFromServer } = state.fb.mod.fsMod;
+    const snap = await getDocFromServer(doc(state.fb.db, "lifeOsGlobal", "template"));
+    if (epoch !== scopeEpoch || !state.isAdmin) return;
+    if (!snap.exists()) { showToast("לא נמצאה תבנית ישנה."); return; }
+    const next = publicTemplate(snap.data());
+    for (const entry of next.checkups) entry.notes = "";
+    state.data = mergeWithDefaults(next);
+    studioEntrySnapshot = deepClone(state.data);
+    markStudioDirty(false);
+    saveData("התבנית הישנה נטענה לטיוטה בלבד. בדוק טקסטים וקישורים לפני פרסום.");
+    renderAll();
+  } catch (err) { showToast(`טעינת התבנית לא הושלמה: ${err.message}`, true); }
+}
+
+// =========================================================================
+// Private Encrypted Cloud Vault — חיווט בקר הכספת (private-vault.js) ל-UI
+// מפתחות AI מסונכרנים לענן רק מוצפנים (AES-GCM + PBKDF2) ורק אחרי הסכמה
+// מפורשת שמזכירה את החשבון. הסיסמה ומפתחות פעילים נמחקים בהתנתקות.
+// =========================================================================
+const vaultCtl = PrivateVault.createVaultController({
+  storage: localStorage,
+  callbacks: {
+    onStatus: ({ status, message }) => updateVaultStatusUi(status, message),
+    onKeysApplied: () => {
+      if ($("cloudModal")?.classList.contains("open")) populateAiCfgUi();
+      updateVaultButtonsVisibility();
+    },
+    onConsentRequired: ({ email, hasLocalKeys }) => openVaultConsentModal({ email, hasLocalKeys }),
+    onUnlockRequired: ({ email }) => openVaultUnlockModal(email),
+    onError: (err) => {
+      if (err?.code === "permission-denied") {
+        showToast("⚠️ גישה לכספת נדחתה — ודא שפרסמת את firestore.rules העדכני ב-Firebase Console.", true);
+      }
+    }
   }
-  updateAuthAndScopeUi();
+});
+vaultCtl.initGuest();
 
-  const isGlobal = nextScope.type === "global";
-  const targetRef = isGlobal
-    ? doc(state.fb.db, "lifeOsGlobal", "template")
-    : doc(state.fb.db, "lifeOsUsers", nextScope.uid);
+function updateVaultStatusUi(status = "guest", errMsg = "") {
+  const el = $("aiVaultStatus");
+  if (!el) return;
+  const map = {
+    "guest": ["💾 מצב כספת: מקומי בלבד (אורח) — התחבר עם Google כדי לסנכרן מפתחות לחשבון שלך.", "var(--text-muted)"],
+    "local-only": ["💾 המפתחות מקושרים לחשבון שלך ונשמרים בדפדפן בלבד — אפשר להפעיל סנכרון מוצפן לענן.", "var(--text-muted)"],
+    "syncing": ["☁️ מסנכרן מפתחות מוצפנים לכספת הפרטית שלך...", "var(--text-muted)"],
+    "synced": ["🔐 מסונכרן מוצפן (AES-256) — רק סיסמת הכספת פותחת; גם מנהל האתר וגם Google לא יכולים לקרוא.", "var(--accent)"],
+    "locked": ["🔒 הכספת נעולה — הזן סיסמת כספת כדי לשחזר את המפתחות במכשיר זה.", "var(--danger)"],
+    "error": [`⚠️ סנכרון הכספת נכשל${errMsg ? `: ${errMsg}` : ""} — המפתחות שמורים בדפדפן וייסנכרנו בניסיון הבא.`, "var(--danger)"]
+  };
+  const [txt, color] = map[status] || map["guest"];
+  el.textContent = txt;
+  el.style.color = color;
+  updateVaultButtonsVisibility();
+}
 
-  state.fb.unsubDoc = onSnapshot(targetRef, async (snap) => {
-    if (state.cloudSyncStatus === "dirty" || state.cloudSyncStatus === "saving") return;
+function updateVaultButtonsVisibility() {
+  const enableBtn = $("aiEnableSyncBtn");
+  const disableBtn = $("aiDisableSyncBtn");
+  if (!enableBtn || !disableBtn) return;
+  const signedIn = vaultCtl.isSignedIn();
+  const mode = vaultCtl.getSyncMode();
+  enableBtn.hidden = !(signedIn && mode !== "enc");
+  disableBtn.hidden = !(signedIn && mode === "enc");
+}
 
-    if (snap.exists()) {
-      if (snap.metadata.hasPendingWrites) return;
-      const raw = snap.data();
-      const remoteData = raw.data ? raw.data : raw;
-      const remoteTs = Date.parse(remoteData?.updatedAt || raw?.updatedAt || "") || 0;
-      const localTs = Date.parse(state.data?.updatedAt || "") || 0;
+function openVaultConsentModal({ email = "", hasLocalKeys = false } = {}) {
+  if ($("vaultConsentEmail")) $("vaultConsentEmail").textContent = email;
+  if ($("vaultConsentLocalNote")) $("vaultConsentLocalNote").hidden = !hasLocalKeys;
+  if ($("vaultConsentErr")) $("vaultConsentErr").textContent = "";
+  if ($("vaultPass1")) $("vaultPass1").value = "";
+  if ($("vaultPass2")) $("vaultPass2").value = "";
+  openModal("vaultConsentModal");
+}
 
-      // אם קיימים שינויים מקומיים חדשים שטרם עלו לענן (למשל סגירה מהירה/אופליין) — מעלים אותם במקום לדרוס!
-      if (isLocalDirty(scopeKey) && localTs >= remoteTs) {
-        pushToCloudNow(false);
-        return;
-      }
+function openVaultUnlockModal(email = "") {
+  if ($("vaultUnlockEmail")) $("vaultUnlockEmail").textContent = email;
+  if ($("vaultUnlockErr")) $("vaultUnlockErr").textContent = "";
+  if ($("vaultUnlockPass")) $("vaultUnlockPass").value = "";
+  openModal("vaultUnlockModal");
+}
 
-      state.data = mergeWithDefaults(remoteData);
-      if (state.editMode && (pendingEditSnapshotRefresh || !editSessionDirty)) {
-        editSessionSnapshot = deepClone(state.data);
-        pendingEditSnapshotRefresh = false;
-      }
-      setLocalDirtyFlag(false, scopeKey);
-      try { localStorage.setItem(scopeKey, JSON.stringify(state.data)); } catch (_) {}
-      updateCloudSyncUi("saved");
-      renderAll();
-    } else {
-      if (!isLocalDirty(scopeKey)) {
-        state.data = deepClone(state.globalTemplate);
-      }
-      state.data.updatedAt = state.data.updatedAt || new Date().toISOString();
-      renderAll();
-      try {
-        if (isGlobal) {
-          await setDoc(targetRef, deepClone(state.data));
-        } else {
-          await setDoc(targetRef, {
-            ownerUid: nextScope.uid,
-            ownerEmail: state.fb.user.uid === nextScope.uid ? (state.fb.user.email || "") : (nextScope.email || ""),
-            ownerName: state.fb.user.uid === nextScope.uid ? (state.fb.user.displayName || "") : (nextScope.label || ""),
-            ownerPhoto: state.fb.user.uid === nextScope.uid ? (state.fb.user.photoURL || "") : "",
-            updatedAt: state.data.updatedAt,
-            data: deepClone(state.data)
-          });
-        }
-        setLocalDirtyFlag(false, scopeKey);
-        updateCloudSyncUi("saved");
-      } catch (err) {
-        updateCloudSyncUi("error", err?.code || err?.message);
-        if (err?.code === "permission-denied") {
-          showToast("⚠️ אין הרשאה ב-Firestore — ודא שפרסמת את קובץ firestore.rules ב-Firebase Console.", true);
-        }
-      }
-    }
-  }, (err) => {
-    updateCloudSyncUi("error", err?.code || err?.message);
-    if (err?.code === "permission-denied") {
-      showToast("⚠️ אין הרשאה ב-Firestore — העתק את קובץ firestore.rules החדש ל-Firebase Console.", true);
-    }
-  });
+async function submitVaultConsentSync() {
+  const p1 = $("vaultPass1")?.value || "";
+  const p2 = $("vaultPass2")?.value || "";
+  const errEl = $("vaultConsentErr");
+  if (p1.length < 8) { errEl.textContent = "סיסמת הכספת חייבת להיות לפחות 8 תווים"; return; }
+  if (p1 !== p2) { errEl.textContent = "הסיסמאות אינן זהות"; return; }
+  errEl.textContent = "";
+  try {
+    const ok = await vaultCtl.enableSync({ passphrase: p1, includeGuestKeys: true });
+    closeModal("vaultConsentModal");
+    if (ok) showToast("🔐 סנכרון מוצפן הופעל — המפתחות שמורים בכספת הפרטית שלך ✓");
+    else showToast("⚠️ ההצפנה הוכנה אך ההעלאה נכשלה — היא תתבצע מחדש בשמירה הבאה", true);
+  } catch (err) {
+    errEl.textContent = err?.message || "שגיאה בהפעלת הסנכרון";
+  }
+}
+
+function submitVaultConsentLocal() {
+  vaultCtl.bindLocalOnly({ includeGuestKeys: true });
+  closeModal("vaultConsentModal");
+  showToast("💾 המפתחות קושרו לחשבון שלך ויישמרו בדפדפן בלבד");
+}
+
+async function submitVaultUnlock() {
+  const p = $("vaultUnlockPass")?.value || "";
+  const errEl = $("vaultUnlockErr");
+  if (!p) { errEl.textContent = "יש להזין סיסמת כספת"; return; }
+  try {
+    await vaultCtl.unlock(p);
+    closeModal("vaultUnlockModal");
+    populateAiCfgUi();
+    showToast("🔓 הכספת נפתחה — המפתחות שוחזרו ✓");
+  } catch (err) {
+    errEl.textContent = err?.code === "wrong-passphrase" ? "❌ סיסמה שגויה — נסה שוב" : (err?.message || "שגיאה בפתיחת הכספת");
+  }
+}
+
+function withinCloudLimit(data) {
+  if (new Blob([JSON.stringify(data)]).size <= 930000) return true;
+  showToast("⚠️ הנתונים קרובים למגבלת 1MB של Firestore. הקטן תמונות או ייצא גיבוי JSON.", true);
+  return false;
 }
 
 function scheduleCloudSave() {
-  if (!state.fb.user || !state.fb.db || !state.fb.mod) return;
+  if (!state.fb.user || !state.fb.db || state.editScope.type !== "personal") return;
   clearTimeout(state.cloudSaveTimer);
   state.cloudSaveTimer = setTimeout(() => pushToCloudNow(false), 450);
 }
@@ -5116,130 +4971,89 @@ function scheduleCloudSave() {
 async function flushCloudSaveNow(showMsg = false) {
   clearTimeout(state.cloudSaveTimer);
   state.cloudSaveTimer = null;
-  if (state.activeSavePromise) {
-    try { await state.activeSavePromise; } catch (_) {}
+  if (state.editScope.type === "global") {
+    if (state.cloudSyncStatus === "error") return false;
+    if (showMsg) showToast("💾 הטיוטה נשמרה במכשיר בלבד. לפרסום יש ללחוץ על 'פרסם לכולם'.");
+    return true;
   }
-  if (!state.fb.user || state.editScope.type === "guest") return true;
-  if (state.cloudSyncStatus === "dirty" || state.cloudSyncStatus === "error" || isLocalDirty() || showMsg) {
-    return await pushToCloudNow(showMsg);
-  }
+  if (state.activeSavePromise) await state.activeSavePromise;
+  if (state.editScope.type !== "personal" || !state.fb.user) return true;
+  if (isLocalDirty() || showMsg) return await pushToCloudNow(showMsg);
   return true;
 }
 
 async function pushToCloudNow(showMsg = false) {
-  if (!state.fb.user || !state.fb.db || !state.fb.mod) return false;
-  if (state.editScope.type === "guest") return false;
+  const { user, db, mod } = state.fb;
+  if (!user || !db || !mod || state.editScope.type !== "personal" || state.editScope.uid !== user.uid || !confirmedPersonalScope) return false;
+  if (state.activeSavePromise) return await state.activeSavePromise;
   clearTimeout(state.cloudSaveTimer);
   state.cloudSaveTimer = null;
-
-  const { doc, setDoc } = state.fb.mod.fsMod;
-  const scopeKey = getCurrentStorageKey();
+  const scopeKey = getCurrentStorageKey(), epoch = scopeEpoch;
   const payloadData = deepClone(state.data);
-  const approxBytes = new Blob([JSON.stringify(payloadData)]).size;
-
-  if (approxBytes > 980000) {
-    const sizeErr = "גודל הנתונים חורג ממגבלת 1MB בענן (לרוב בגלל תמונות באנר כבדות)";
-    updateCloudSyncUi("error", sizeErr);
-    showToast(`⚠️ ${sizeErr}. הקטן תמונות או החזר באנר לברירת מחדל.`, true);
-    return false;
-  }
-
+  if (!payloadData.updatedAt) payloadData.updatedAt = new Date().toISOString();
+  const dirtyKey = getDirtyFlagKey(scopeKey);
+  const revision = localStorage.getItem(dirtyKey);
+  const { doc, runTransaction } = mod.fsMod;
+  const ref = doc(db, "lifeOsUsers", user.uid);
+  const docPayload = { ownerUid: user.uid, updatedAt: new Date().toISOString(), data: payloadData, theme: scopedTheme(),
+    tracker: { waterDate: state.ui.waterDate || todayIso(), waterCups: Math.max(0, Math.min(24, Number(state.ui.waterCups) || 0)) } };
+  if (!withinCloudLimit(docPayload)) { updateCloudSyncUi("error", "מגבלת נפח הגיבוי"); return false; }
   updateCloudSyncUi("saving");
-
-  const runWrite = async () => {
-    if (state.editScope.type === "global") {
-      if (!state.isAdmin) throw new Error("נדרשת הרשאת אדמין לעריכת האתר הכללי");
-      await setDoc(doc(state.fb.db, "lifeOsGlobal", "template"), payloadData);
-      state.globalTemplate = mergeWithDefaults(payloadData);
-    } else {
-      const targetUid = state.editScope.uid || state.fb.user.uid;
-      const docPayload = {
-        ownerUid: targetUid,
-        updatedAt: payloadData.updatedAt || new Date().toISOString(),
-        data: payloadData
-      };
-      if (targetUid === state.fb.user.uid) {
-        docPayload.ownerEmail = state.fb.user.email || "";
-        docPayload.ownerName = state.fb.user.displayName || "";
-        docPayload.ownerPhoto = state.fb.user.photoURL || "";
+  const save = async () => {
+    try {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (epoch !== scopeEpoch || state.fb.user?.uid !== user.uid) throw new Error("מרחב הענן השתנה");
+        const remoteTs = Date.parse(snap.data()?.data?.updatedAt || snap.data()?.updatedAt || "") || 0;
+        const localTs = Date.parse(payloadData.updatedAt || "") || 0;
+        if (remoteTs > localTs) throw new Error("קיימת גרסה חדשה יותר בענן. ייצא את השינויים המקומיים כ-JSON לפני טעינת גיבוי הענן.");
+        tx.set(ref, docPayload);
+      });
+      if (epoch !== scopeEpoch) return true;
+      if (revision === localStorage.getItem(dirtyKey)) { setLocalDirtyFlag(false, scopeKey); updateCloudSyncUi("saved"); }
+      else { updateCloudSyncUi("dirty"); scheduleCloudSave(); }
+      if (showMsg) showToast("☁️ הגיבוי האישי נשמר בענן ✓");
+      return true;
+    } catch (err) {
+      if (epoch === scopeEpoch) {
+        updateCloudSyncUi("error", err?.code === "permission-denied" ? "בדוק שהוגדרו חוקי Firestore המעודכנים" : err.message);
+        showToast(`⚠️ לא נשמר בענן; העותק המקומי נשאר. ${err?.message || err}`, true);
       }
-      await setDoc(doc(state.fb.db, "lifeOsUsers", targetUid), docPayload, { merge: true });
+      return false;
     }
   };
-
-  try {
-    state.activeSavePromise = runWrite();
-    await state.activeSavePromise;
-    setLocalDirtyFlag(false, scopeKey);
-    updateCloudSyncUi("saved");
-    if (showMsg) showToast("☁️ כל השינויים נשמרו בענן בהצלחה ✓");
-    return true;
-  } catch (err) {
-    updateCloudSyncUi("error", err?.code || err?.message);
-    if (err?.code === "permission-denied") {
-      showToast("⚠️ השמירה בענן נחסמה (permission-denied) — בדוק שפרסמת את firestore.rules ושהמייל שלך מוגדר כאדמין.", true);
-    } else {
-      showToast(`❌ השמירה בענן נכשלה: ${err?.message || err}`, true);
-    }
-    return false;
-  } finally {
-    state.activeSavePromise = null;
-  }
+  const promise = save();
+  state.activeSavePromise = promise;
+  try { return await promise; }
+  finally { if (state.activeSavePromise === promise) state.activeSavePromise = null; }
 }
 
-async function openAdminUsersModal() {
-  if (!state.isAdmin || !state.fb.db || !state.fb.mod) return;
-  openModal("adminUsersModal");
-  const listEl = $("adminUsersList");
-  listEl.innerHTML = `<p style="text-align:center;color:var(--text-muted);">טוען משתמשים מהענן...</p>`;
+async function reloadFromCloud() {
+  const global = state.editScope.type === "global";
+  const user = state.fb.user;
+  if (!user || (global && !state.isAdmin)) return;
+  if (!confirm(global ? "להחליף את הטיוטה המקומית בתבנית שפורסמה?" : "למשוך גיבוי מהענן? שינויים מקומיים שלא גובו יוחלפו. מומלץ לייצא JSON קודם.")) return;
+  const epoch = scopeEpoch;
   try {
-    const { collection, getDocs } = state.fb.mod.fsMod;
-    const snap = await getDocs(collection(state.fb.db, "lifeOsUsers"));
-    const users = snap.docs.map((d) => ({ uid: d.id, ...d.data() }))
-      .sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
-
-    if (!users.length) {
-      listEl.innerHTML = `<p style="text-align:center;color:var(--text-muted);">עדיין אין משתמשים נוספים שהתחברו לאתר.</p>`;
-      return;
-    }
-
-    listEl.innerHTML = users.map((u) => {
-      const isMe = u.uid === state.fb.user?.uid;
-      const isActive = state.editScope.type === "other" && state.editScope.uid === u.uid;
-      return `
-        <div class="admin-user-row">
-          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-            ${u.ownerPhoto ? `<img src="${escapeHtml(u.ownerPhoto)}" alt="" style="width:34px;height:34px;border-radius:50%;">` : `<span style="font-size:1.3rem;">👤</span>`}
-            <div style="min-width:0;">
-              <div style="font-weight:800;font-size:0.9rem;">${escapeHtml(u.ownerName || u.ownerEmail || u.uid)} ${isMe ? "(אני)" : ""}</div>
-              <div style="font-size:0.78rem;color:var(--text-muted);direction:ltr;text-align:right;">${escapeHtml(u.ownerEmail || u.uid)}</div>
-            </div>
-          </div>
-          <button type="button" class="btn btn-xs ${isActive ? "btn-warm" : "btn-primary"}" data-pick-user="${escapeHtml(u.uid)}" data-pick-name="${escapeHtml(u.ownerName || u.ownerEmail || "משתמש")}" data-pick-email="${escapeHtml(u.ownerEmail || "")}">
-            ${isActive ? "עורך כעת" : "✏️ פתח וערוך"}
-          </button>
-        </div>
-      `;
-    }).join("");
-
-    listEl.querySelectorAll("[data-pick-user]").forEach((btn) => {
-      btn.onclick = async () => {
-        const targetUid = btn.dataset.pickUser;
-        const isSelf = targetUid === state.fb.user?.uid;
-        await switchEditScope({
-          type: isSelf ? "personal" : "other",
-          uid: targetUid,
-          email: btn.dataset.pickEmail,
-          label: btn.dataset.pickName
-        });
-        setEditMode(true);
-        closeModal("adminUsersModal");
-        showToast(isSelf ? "👤 חזרת למרחב האישי שלך" : `👑 עורך כעת עבור: ${btn.dataset.pickName}`);
-      };
-    });
-  } catch (err) {
-    listEl.innerHTML = `<p style="color:var(--danger);font-size:0.86rem;">שגיאה בטעינת משתמשים: ${escapeHtml(err.message)}. ודא שפרסמת את קובץ firestore.rules המעודכן.</p>`;
-  }
+    const { doc, getDocFromServer } = state.fb.mod.fsMod;
+    const ref = global ? doc(state.fb.db, "lifeOsGlobal", PUBLIC_TEMPLATE_ID) : doc(state.fb.db, "lifeOsUsers", user.uid);
+    const snap = await getDocFromServer(ref);
+    if (epoch !== scopeEpoch) return;
+    if (!global && !snap.exists()) return showToast("לא קיים גיבוי בענן. לא הוחלף שום תוכן.", true);
+    const key = getCurrentStorageKey(), raw = snap.data();
+    const next = snap.exists() ? (global ? publicTemplate(raw) : raw.data || raw) : state.globalTemplate;
+    state.data = mergeWithDefaults(next);
+    if (global) publicBase = raw?.updatedAt || null;
+    else restoreCloudPrefs(raw);
+    setLocalDirtyFlag(false, key);
+    localStorage.setItem(key, JSON.stringify(global ? { base: publicBase, data: publicTemplate(state.data) } : state.data));
+    confirmedPersonalScope = !global;
+    if (state.editMode) { editSessionSnapshot = deepClone(state.data); editSessionDirty = false; }
+    updateCloudSyncUi(global ? "draft" : "saved");
+    updateAuthAndScopeUi();
+    renderAll();
+    showToast(global ? "נטענה הגרסה הציבורית שפורסמה" : "הגיבוי האישי שוחזר ✓");
+  } catch (err) { showToast(`לא ניתן לטעון את הענן: ${err.message}`, true); }
 }
 
 function closeCmsQuickMenu() {
@@ -5266,20 +5080,16 @@ function updateAuthAndScopeUi() {
   if (state.isAdmin) {
     $("scopePersonalBtn")?.classList.toggle("is-primary", state.editScope.type === "personal");
     $("scopeGlobalBtn")?.classList.toggle("is-warn-active", state.editScope.type === "global");
-    $("scopeOtherUsersBtn")?.classList.toggle("is-warn-active", state.editScope.type === "other");
     if ($("adminActiveScopeHint")) {
       $("adminActiveScopeHint").textContent =
-        state.editScope.type === "global" ? "🌐 עורך כעת: האתר הכללי שרואים כולם!"
-        : state.editScope.type === "other" ? `👥 עורך כעת עבור: ${state.editScope.label}`
+        state.editScope.type === "global" ? "🌐 טיוטת האתר הציבורי — נדרש פרסום"
         : "👤 עורך כעת: המרחב האישי שלך";
     }
   }
 
   // Live Edit Banner Text
   if (state.editScope.type === "global") {
-    $("liveEditBannerText").innerHTML = `<strong>🌐 עריכת האתר הכללי לכולם (אדמין)</strong> — כל שינוי כאן מעדכן את ברירת המחדל הציבורית לכל המבקרים והמשתמשים החדשים.`;
-  } else if (state.editScope.type === "other") {
-    $("liveEditBannerText").innerHTML = `<strong>👥 עריכת אדמין עבור ${escapeHtml(state.editScope.label)}</strong> — השינויים נשמרים ישירות במרחב של משתמש זה.`;
+    $("liveEditBannerText").innerHTML = `<strong>🌐 טיוטת אתר ציבורי</strong> — לחץ על מסגרת כתומה כדי לערוך. המבקרים יראו רק שינויים שפורסמו במפורש.`;
   } else {
     $("liveEditBannerText").innerHTML = `<strong>✏️ מצב עריכה חי פעיל</strong> — כל שינוי נשמר אוטומטית בחשבון ה-Google האישי שלך בענן.`;
   }
@@ -5287,15 +5097,13 @@ function updateAuthAndScopeUi() {
   if ($("editDockScope")) {
     $("editDockScope").textContent = state.editScope.type === "global"
       ? "🌐 אתר כללי לכולם"
-      : state.editScope.type === "other"
-        ? `👥 ${state.editScope.label}`
-        : "👤 האתר האישי שלי";
+      : "👤 האתר האישי שלי";
     $("editDockScope").className = state.editScope.type === "global" ? "tag-pill warm" : "tag-pill";
   }
   updateStudioHeaderScope();
 
   if (user) {
-    updateCloudSyncUi(state.cloudSyncStatus === "idle" ? "saved" : state.cloudSyncStatus);
+    updateCloudSyncUi(state.cloudSyncStatus);
     if (user.photoURL) { avatar.src = user.photoURL; avatar.hidden = false; } else { avatar.hidden = true; }
     accLbl.textContent = state.isAdmin ? "👑 אדמין" : (user.displayName?.split(" ")[0] || "מחובר");
 
@@ -5315,6 +5123,13 @@ function updateAuthAndScopeUi() {
     $("cloudPullGlobalUpdatesBtn").hidden = true;
     $("cloudLogoutBtn").hidden = true;
   }
+  const publicScope = state.editScope.type === "global";
+  document.body.classList.toggle("public-draft", publicScope);
+  for (const id of ["cloudReloadBtn", "cloudSyncNowBtn", "cloudPullGlobalUpdatesBtn", "editDockPublishBtn", "reloadPublishedBtn"]) {
+    if (!$(id)) continue;
+    $(id).hidden = ["editDockPublishBtn", "reloadPublishedBtn"].includes(id) ? !publicScope : (publicScope || !user);
+  }
+  updateVaultButtonsVisibility();
 }
 
 async function triggerGoogleLogin() {
@@ -5330,7 +5145,6 @@ async function triggerGoogleLogin() {
   provider.setCustomParameters({ prompt: "select_account" });
   try {
     await state.fb.mod.authMod.signInWithPopup(state.fb.auth, provider);
-    showToast("✅ התחברת בהצלחה עם Google!");
   } catch (err) {
     if (err.code === "auth/popup-closed-by-user") return;
     if (
@@ -5617,6 +5431,12 @@ function attachLivePencil(el, label, onClick) {
   const pen = document.createElement("span");
   pen.className = "live-edit-pencil";
   pen.title = `ערוך: ${label}`;
+  pen.setAttribute("aria-label", pen.title);
+  pen.setAttribute("role", "button");
+  pen.tabIndex = 0;
+  pen.addEventListener("keydown", (e) => {
+    if (["Enter", " "].includes(e.key)) { e.preventDefault(); e.stopPropagation(); onClick(el); }
+  });
   pen.textContent = "✏️";
   pen.onclick = (e) => { e.preventDefault(); e.stopPropagation(); onClick(el); };
   el.appendChild(pen);
@@ -5922,6 +5742,29 @@ function resolveEditableTarget(rawEl) {
     };
   }
 
+  const groupPill = rawEl.closest("[data-gcat], [data-rmeal]");
+  if (groupPill) {
+    const guide = groupPill.hasAttribute("data-gcat");
+    const val = guide ? groupPill.dataset.gcat : groupPill.dataset.rmeal;
+    const key = `filter:${guide ? "guide" : "meal"}:${val}`;
+    const label = getCmsTextValue(key, val);
+    return { el: groupPill, title: `מסנן: ${label}`, sub: "שינוי הכיתוב אינו משנה אילו פריטים שייכים לקבוצה.", actions: [{
+      icon: "✏️", label: "ערוך כיתוב מסנן", primary: true, run: () => openEditorModal({
+        title: "עריכת כיתוב מסנן", fields: [{name:"label",label:"כיתוב (ריק לאיפוס)",value:label}], onSave: (v) => {
+          const texts = ensureCms().textOverrides;
+          if (v.label.trim()) texts[key] = v.label.trim(); else delete texts[key];
+          saveData("הכיתוב עודכן"); (guide ? renderGuides : renderNutrition)();
+        }
+      })
+    }] };
+  }
+  const timerPreset = rawEl.closest(".preset-row [data-timer-sec], #breathModeSelect");
+  if (timerPreset) return {el:timerPreset,title:"הגדרות כלי",sub:timerPreset.textContent.trim(),actions:[{icon:"✏️",label:"ערוך מצבים וקיצורי זמן",primary:true,run:()=>openSiteStudio("nav")}]};
+  const workoutPill = rawEl.closest("#workoutSelectorPills [data-wk-id]");
+  if (workoutPill) {
+    const workout = state.data.workouts.find((w) => w.id === workoutPill.dataset.wkId);
+    if (workout) return { el: workoutPill, title: workout.name, sub: "תוכנית אימון", actions: [{icon:"✏️", label:"ערוך תוכנית אימון", primary:true, run:() => openWorkoutEditor(workout)}] };
+  }
   // 2.5 בלוק HTML חי מ-Firebase
   const customHtmlBlock = rawEl.closest("#cmsCustomHtmlTop, #cmsCustomHtmlBottom");
   if (customHtmlBlock) {
@@ -6231,8 +6074,8 @@ function resolveEditableTarget(rawEl) {
         title: `🌿 שלב יומי: ${cardTitle}`,
         sub: "עריכה, הוספת הרגל או מחיקה",
         actions: [
-          { icon: "➕", label: "הוסף הרגל חדש לשלב זה", primary: true, run: clickInside(card, "[data-add-daily-item]") },
-          { icon: "✏️", label: "ערוך כותרת ותיאור שלב", run: clickInside(card, "[data-edit-phase]") },
+          { icon: "➕", label: "הוסף הרגל חדש לשלב זה", run: clickInside(card, "[data-add-daily-item]") },
+          { icon: "✏️", label: "ערוך כותרת ותיאור שלב", primary: true, run: clickInside(card, "[data-edit-phase]") },
           { icon: "↑", label: "הזז שלב למעלה", run: clickInside(card, "[data-move-phase$=':-1']") },
           { icon: "↓", label: "הזז שלב למטה", run: clickInside(card, "[data-move-phase$=':1']") },
           { sep: true },
@@ -6264,8 +6107,8 @@ function resolveEditableTarget(rawEl) {
         title: `🏋️ תוכנית אימון`,
         sub: cardTitle,
         actions: [
-          { icon: "➕", label: "הוסף תרגיל חדש לתוכנית", primary: true, run: () => $("wkAddExBtn")?.click() },
-          { icon: "✏️", label: "ערוך שם, מטרה ודגשי תוכנית", run: () => $("wkEditMetaBtn")?.click() },
+          { icon: "➕", label: "הוסף תרגיל חדש לתוכנית", run: () => $("wkAddExBtn")?.click() },
+          { icon: "✏️", label: "ערוך שם, מטרה ודגשי תוכנית", primary: true, run: () => $("wkEditMetaBtn")?.click() },
           { icon: "→", label: "הזז תוכנית ימינה ברשימה", run: () => $("wkMovePrevBtn")?.click() },
           { icon: "←", label: "הזז תוכנית שמאלה ברשימה", run: () => $("wkMoveNextBtn")?.click() },
           { icon: "📑", label: "שכפל תוכנית אימון", run: () => $("wkDupBtn")?.click() },
@@ -6483,6 +6326,7 @@ function openCmsContextMenu(targetEl, clientX, clientY) {
   });
 
   backdrop.hidden = false;
+  list.querySelector("button")?.focus({ preventScroll: true });
 
   // מיקום חכם בדסקטופ ליד הסמן בלי לגלוש מחוץ למסך (במובייל הופך אוטומטית ל-Bottom Sheet דרך CSS)
   if (window.innerWidth > 720) {
@@ -6497,10 +6341,52 @@ function openCmsContextMenu(targetEl, clientX, clientY) {
   }
 }
 
+const directObjectSelectors = [
+  "#brandHomeBtn", "#siteAnnouncementBar", "#siteFooter", ".tab-btn[data-tab]", ".mnav-btn[data-tab]",
+  "main .calm-banner", "main .section-bar", "main [data-cms-panel-key]", "main .tool-card",
+  "main [data-cms-placeholder-key]", "main [data-cms-select-key]", "main [data-cms-text]",
+  "#guideFilterPills .filter-pill", "#recipeFilterPills .filter-pill", "#workoutSelectorPills .filter-pill",
+  "#breathModeSelect", ".preset-row [data-timer-sec]", "#cmsCustomHtmlTop", "#cmsCustomHtmlBottom",
+  "#dailyPhasesGrid .card", "#dailyPhasesGrid .check-row", "#guidesGrid .card",
+  "#activeWorkoutContainer .card", ".exercise-row", "#nutritionPrinciplesList li",
+  ".food-log-row", ".meal-plan-item", ".meal-plan-card", "#checklistsGrid .check-row",
+  "#journalHistoryList .check-row", "#painHistoryList .check-row", "#recipesGrid .card",
+  "#foodGroupsGrid .card", "#supplementsGrid .card", "#maintenanceGrid .card", "#checklistsGrid .card", "#checkupsGrid .card"
+].join(",");
+
+function mountDirectTargets() {
+  if (!state.editMode) return;
+  for (const el of document.querySelectorAll(directObjectSelectors)) {
+    el.setAttribute("data-visual-edit", "1");
+    if (el.matches("article, .check-row, .exercise-row, .tool-card, .food-log-row, .meal-plan-item, .meal-plan-card, #nutritionPrinciplesList li")) {
+      if (!el.hasAttribute("tabindex")) { el.tabIndex = 0; el.dataset.editorTabindex = "1"; }
+    }
+  }
+}
+
+function openVisualCardMenu(object, x, y) {
+  const resolved = resolveEditableTarget(object);
+  if (!resolved) return false;
+  const box = object.getBoundingClientRect();
+  openCmsContextMenu(object, x || box.left + 6, y || box.top + 6);
+  return true;
+}
+
 function initUniversalObjectEditor() {
   const backdrop = $("cmsContextBackdrop");
   const ring = $("cmsHoldRing");
   if (!backdrop) return;
+  let renderPending = false;
+  new MutationObserver(() => {
+    if (!state.editMode || renderPending) return;
+    renderPending = true;
+    queueMicrotask(() => { renderPending = false; mountDirectTargets(); });
+  }).observe(document.querySelector("main"), { childList: true, subtree: true });
+  document.addEventListener("keydown", (e) => {
+    if (!state.editMode || $("cmsContextBackdrop").hidden === false) return;
+    const el = e.target.closest?.('[data-editor-tabindex="1"]');
+    if (el && e.target === el && ["Enter", " ", "ContextMenu"].includes(e.key) && openVisualCardMenu(el)) e.preventDefault();
+  });
 
   $("cmsCtxCloseBtn")?.addEventListener("click", closeCmsContextMenu);
   backdrop.addEventListener("click", (e) => {
@@ -6522,7 +6408,7 @@ function initUniversalObjectEditor() {
 
   // 1. לחיצה ארוכה (מובייל + מחשב) עם ביטול אוטומטי בגלילה
   document.addEventListener("pointerdown", (e) => {
-    if (!state.editMode) return;
+    if (!state.editMode || !e.target.closest(directObjectSelectors)) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (e.target.closest(".modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #cmsQuickMenu, #btnHeaderCmsMenu, #toastContainer")) return;
     if (!document.body.classList.contains("cms-text-edit-mode") && e.target.closest("input, textarea, select")) return;
@@ -6566,7 +6452,7 @@ function initUniversalObjectEditor() {
   // 2. קליק ימני במחשב במצב עריכה
   document.addEventListener("contextmenu", (e) => {
     if (!state.editMode) return;
-    if (e.target.closest(".modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #cmsQuickMenu, #btnHeaderCmsMenu")) return;
+    if (!e.target.closest(directObjectSelectors) || e.target.closest(".modal-backdrop, #cmsContextBackdrop, #floatingEditDock, #cmsQuickMenu, #btnHeaderCmsMenu")) return;
     e.preventDefault();
     cancelHold();
     openCmsContextMenu(e.target, e.clientX, e.clientY);
@@ -6584,11 +6470,9 @@ function setEditMode(enabled) {
   if (state.editMode && !wasEdit) {
     editSessionSnapshot = deepClone(state.data);
     editSessionDirty = false;
-    pendingEditSnapshotRefresh = false;
   } else if (!state.editMode) {
     editSessionSnapshot = null;
     editSessionDirty = false;
-    pendingEditSnapshotRefresh = false;
   }
   document.body.classList.toggle("edit-mode", state.editMode);
   // הפעלה אוטומטית של עריכה בלחיצה ישירה על כותרות וטקסטים לנוחות מקסימלית
@@ -6611,22 +6495,26 @@ function setEditMode(enabled) {
   if (!state.editMode) {
     closeCmsContextMenu();
     document.querySelectorAll(".live-edit-pencil").forEach((p) => p.remove());
-    document.querySelectorAll("[data-live-editable]").forEach((e) => e.removeAttribute("data-live-editable"));
+    document.querySelectorAll("[data-live-editable], [data-visual-edit]").forEach((e) => {
+      e.removeAttribute("data-live-editable"); e.removeAttribute("data-visual-edit");
+      if (e.dataset.editorTabindex) { e.removeAttribute("tabindex"); delete e.dataset.editorTabindex; }
+    });
   } else {
     mountLiveEditPencils();
+    mountDirectTargets();
     updateAuthAndScopeUi();
-    showToast("✏️ מצב עריכה פעיל: לחץ על כל טקסט/כפתור/שדה/רשימה או לחיצה ארוכה על כל פאנל!");
+    // The banner explains editing; avoid a toast over the toolbar and forms.
   }
 }
 
 async function finishEditModeAndSave() {
   if ($("siteStudioModal")?.classList.contains("open") && studioHasUnsaved && activeStudioTab !== "json") {
-    await saveCurrentStudioTab({ silent: true });
+    if (!await saveCurrentStudioTab({ silent: true })) return;
   }
   const ok = await flushCloudSaveNow(false);
   if (ok) {
     setEditMode(false);
-    showToast("✅ כל השינויים נשמרו בענן ויצאת ממצב עריכה ✓");
+    showToast(state.editScope.type === "global" ? "יצאת ממצב עריכה. הטיוטה לא פורסמה." : "✅ יצאת ממצב עריכה; השינויים האישיים נשמרו ✓");
   } else {
     showToast("⚠️ לא יצאנו ממצב עריכה כי השמירה בענן לא הושלמה — בדוק חיבור ולחץ שוב 'שמור'", true);
   }
@@ -6653,14 +6541,12 @@ async function discardEditModeAndExit() {
   showToast("↩️ יצאת ללא שמירה — האתר חזר בדיוק למצב שלפני העריכה");
 }
 
-function applyTheme(isLight, { skipCloud = false } = {}) {
+function applyTheme(isLight) {
   document.body.classList.toggle("light-mode", isLight);
   $("themeToggleBtn").textContent = isLight ? "🌙" : "☀️";
-  localStorage.setItem(STORAGE_THEME_KEY, isLight ? "light" : "dark");
-  if (!skipCloud && state.fb.user) {
-    state.ui.updatedAt = new Date().toISOString();
-    saveUi({ syncCloud: true });
-  }
+  const value = isLight ? "light" : "dark";
+  localStorage.setItem(STORAGE_THEME_KEY, value);
+  localStorage.setItem(STORAGE_THEME_KEY + (state.editScope.type === "global" ? "_publicDraft" : state.editScope.uid ? "_" + state.editScope.uid : "_guest"), value);
 }
 
 function renderAll() {
@@ -6690,8 +6576,11 @@ function bindEvents() {
 
   // Theme
   const savedTheme = localStorage.getItem(STORAGE_THEME_KEY);
-  applyTheme(savedTheme === "light", { skipCloud: true });
-  $("themeToggleBtn").onclick = () => applyTheme(!document.body.classList.contains("light-mode"));
+  applyTheme(savedTheme === "light");
+  $("themeToggleBtn").onclick = () => {
+    applyTheme(!document.body.classList.contains("light-mode"));
+    if (state.editScope.type === "personal" && confirmedPersonalScope) { saveData("", { immediate: false }); vaultCtl.noteUiPrefsChanged(); }
+  };
 
   // Account & Admin Scope controls
   $("headerAccountBtn").onclick = () => {
@@ -6720,16 +6609,12 @@ function bindEvents() {
     if (!state.fb.user) return;
     closeCmsQuickMenu();
     await switchEditScope({ type: "personal", uid: state.fb.user.uid, label: state.fb.user.displayName || state.fb.user.email });
-    if ($("siteStudioModal")?.classList.contains("open")) renderSiteStudioTab(activeStudioTab);
   };
   $("scopeGlobalBtn").onclick = async () => {
     if (!state.isAdmin) return;
     closeCmsQuickMenu();
     await switchEditScope({ type: "global", uid: null, label: "האתר הכללי" });
-    if ($("siteStudioModal")?.classList.contains("open")) renderSiteStudioTab(activeStudioTab);
   };
-  $("scopeOtherUsersBtn").onclick = () => { closeCmsQuickMenu(); openAdminUsersModal(); };
-  $("refreshAdminUsersBtn").onclick = openAdminUsersModal;
 
   // Edit mode (desktop + mobile + header popover + floating edit dock)
   const toggleEditSmart = () => { closeCmsQuickMenu(); return state.editMode ? finishEditModeAndSave() : setEditMode(true); };
@@ -6755,9 +6640,6 @@ function bindEvents() {
   $("studioQuickGlobalBtn")?.addEventListener("click", async () => {
     if (!state.isAdmin) return;
     await switchEditScope({ type: "global", uid: null, label: "האתר הכללי" });
-    updateStudioHeaderScope();
-    renderSiteStudioTab(activeStudioTab);
-    showToast("🌐 עברת לעריכת האתר הכללי לכולם!");
   });
 
   document.querySelectorAll("#studioTabsBar [data-studio-tab]").forEach((b) => {
@@ -6780,7 +6662,7 @@ function bindEvents() {
   });
 
   const toggleClickTextHandler = () => {
-    if (!state.editMode) setEditMode(true);
+    if (!state.editMode) { setEditMode(true); return; }
     const active = document.body.classList.toggle("cms-text-edit-mode");
     $("toggleClickTextEditBtn")?.classList.toggle("btn-edit-active", active);
     $("editDockClickTextBtn")?.classList.toggle("btn-edit-active", active);
@@ -6791,7 +6673,7 @@ function bindEvents() {
 
   document.addEventListener("click", (e) => {
     if (!state.editMode || !document.body.classList.contains("cms-text-edit-mode")) return;
-    if (e.target.closest(".modal-backdrop, #cmsContextBackdrop, #liveEditBanner, #floatingEditDock, #cmsQuickMenu, #btnHeaderCmsMenu, .live-edit-pencil, .edit-controls, .cms-inline-edit-btn, .banner-edit-btn, .tab-btn, .mnav-btn, .hscroll-btn, .filter-pill")) return;
+    if (e.target.closest(".modal-backdrop, #cmsContextBackdrop, #liveEditBanner, #floatingEditDock, #cmsQuickMenu, #btnHeaderCmsMenu, .live-edit-pencil, .edit-controls, .cms-inline-edit-btn, .banner-edit-btn, .tab-btn, .mnav-btn, .hscroll-btn")) return;
 
     const bannerText = e.target.closest(".calm-banner .calm-banner-eyebrow, .calm-banner h2, .calm-banner p");
     if (bannerText) {
@@ -6819,17 +6701,25 @@ function bindEvents() {
     }
 
     const target = e.target.closest("[data-cms-text]");
-    if (!target) return;
-    e.preventDefault();
-    e.stopPropagation();
-    openDirectTextOverrideEditor(target, "🎯 עריכת טקסט ישירה");
+    if (target) {
+      e.preventDefault(); e.stopPropagation();
+      openDirectTextOverrideEditor(target, "🎯 עריכת טקסט ישירה");
+      return;
+    }
+    const hit = e.target.closest("[data-visual-edit]");
+    if (!hit || (!hit.matches(".preset-row button, #breathModeSelect, [data-gcat], [data-rmeal], [data-wk-id]") && e.target.closest("button, a, input, textarea, select, [role=button], video, iframe"))) return;
+    if (openVisualCardMenu(hit, e.clientX, e.clientY)) {
+      e.preventDefault(); e.stopPropagation();
+    }
   }, true);
 
   $("brandIconUploadInput")?.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
+      const epoch = scopeEpoch;
       const dataUrl = await compressImage(file, 256);
+      if (epoch !== scopeEpoch) return;
       ensureCms().brandIcon = dataUrl;
       if ($("stBrandIconUrl")) $("stBrandIconUrl").value = dataUrl;
       if ($("stLogoPreview")) $("stLogoPreview").src = dataUrl;
@@ -6851,7 +6741,9 @@ function bindEvents() {
     if (!file || !state.pendingBannerKey) return;
     try {
       const key = state.pendingBannerKey;
+      const epoch = scopeEpoch;
       const dataUrl = await compressImage(file, 900, 0.72);
+      if (epoch !== scopeEpoch) return;
       state.data.meta.banners[key] = dataUrl;
       saveData("🖼️ התמונה עודכנה ונשמרה");
       renderMetaAndBanners();
@@ -6876,9 +6768,9 @@ function bindEvents() {
   $("addWaterCupBtn").onclick = () => {
     state.ui.waterCups = Math.min(24, (state.ui.waterCups || 0) + 1);
     state.ui.waterDate = todayIso();
-    saveUi(); renderWaterWidget();
+    saveWaterChange(); renderWaterWidget();
   };
-  $("resetWaterBtn").onclick = () => { state.ui.waterCups = 0; saveUi(); renderWaterWidget(); };
+  $("resetWaterBtn").onclick = () => { state.ui.waterCups = 0; state.ui.waterDate = todayIso(); saveWaterChange(); renderWaterWidget(); };
 
   // Breathing & Timer
   $("breathToggleBtn").onclick = () => state.breathRunning ? stopBreathing() : startBreathing();
@@ -6962,7 +6854,9 @@ function bindEvents() {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
+      const epoch = scopeEpoch;
       const dataUrl = await compressImage(file, 960);
+      if (epoch !== scopeEpoch) return;
       state.pendingFoodImgBase64 = dataUrl.split(",")[1] || null;
       $("aiFoodImgPreview").src = dataUrl;
       $("aiFoodImgPreviewWrap").hidden = false;
@@ -6974,17 +6868,24 @@ function bindEvents() {
   };
 
   $("aiSaveCfgBtn").onclick = async () => {
-    saveAiCfgFromUi();
-    if (state.fb.user) {
-      await pushPrivateVaultToCloud(true, true);
-    } else {
-      showToast("✅ מפתחות ה-AI נשמרו מקומית (התחבר ל-Google לסנכרון אוטומטי לענן)");
-    }
+    const { result } = await saveAiCfgFromUi();
+    if (result === "needs-consent") return; // חלון ההסכמה נפתח — אין הודעת ביניים
+    if (result === "needs-unlock") return showToast("🔒 הכספת נעולה — בטל נעילה כדי לסנכרן", true);
+    const mode = vaultCtl.getSyncMode();
+    showToast(mode === "enc"
+      ? "✅ מפתחות ה-AI נשמרו ומסונכרנו מוצפנים לכספת שלך"
+      : vaultCtl.isSignedIn()
+        ? "✅ מפתחות ה-AI נשמרו בדפדפן (מקושר לחשבון שלך, ללא ענן)"
+        : "✅ מפתחות ה-AI נשמרו בדפדפן (אורח — לא מסתנכרן)");
   };
   $("aiTestCfgBtn").onclick = async () => {
-    saveAiCfgFromUi();
-    if (state.fb.user) pushPrivateVaultToCloud(false, true);
+    const { result } = await saveAiCfgFromUi();
     const out = $("aiTestResult");
+    if (result === "needs-consent" || result === "needs-unlock") {
+      out.textContent = result === "needs-unlock" ? "🔒 בטל נעילת כספת קודם" : "🔐 אשר קישור/סנכרון קודם";
+      out.style.color = "var(--danger)";
+      return;
+    }
     out.textContent = "⏳ בודק חיבור...";
     out.style.color = "var(--text-muted)";
     try {
@@ -6996,8 +6897,24 @@ function bindEvents() {
       out.style.color = "var(--danger)";
     }
   };
+
+  // 🔐 כספת מוצפנת — הסכמה, ביטול נעילה, הפעלה/כיבוי סנכרון
+  $("aiEnableSyncBtn").onclick = () => openVaultConsentModal({ email: state.fb.user?.email || "", hasLocalKeys: vaultCtl.hasActiveKeys() });
+  $("aiDisableSyncBtn").onclick = async () => {
+    if (!confirm("לכבות את סנכרון הענן ולמחוק את הכספת המוצפנת מהענן? המפתחות יישארו בדפדפן זה בלבד.")) return;
+    try { await vaultCtl.disableSync({ deleteRemote: true }); showToast("🗑️ הסנכרון כובה והכספת נמחקה מהענן"); }
+    catch (err) { showToast("⚠️ " + (err?.message || "שגיאה בכיבוי הסנכרון"), true); }
+  };
+  $("vaultConsentSyncBtn").onclick = submitVaultConsentSync;
+  $("vaultConsentLocalBtn").onclick = submitVaultConsentLocal;
+  $("vaultConsentLaterBtn").onclick = () => { vaultCtl.dismissConsent(); closeModal("vaultConsentModal"); };
+  $("vaultUnlockBtn").onclick = submitVaultUnlock;
+  $("vaultUnlockLaterBtn").onclick = () => closeModal("vaultUnlockModal");
+  $("vaultUnlockResetBtn").onclick = () => { closeModal("vaultUnlockModal"); openVaultConsentModal({ email: state.fb.user?.email || "", hasLocalKeys: vaultCtl.hasActiveKeys() }); };
+  $("vaultUnlockPass")?.addEventListener("keydown", (e) => { if (e.key === "Enter") submitVaultUnlock(); });
   // Journal & Pain
   $("journalForm").onsubmit = (e) => {
+    if (state.editScope.type === "global") { e.preventDefault(); return; }
     e.preventDefault();
     requireAuthForEdit(() => {
       const g = $("jGratitude").value.trim(), f = $("jFeelings").value.trim(), tm = $("jTomorrow").value.trim();
@@ -7008,6 +6925,7 @@ function bindEvents() {
     });
   };
   $("painForm").onsubmit = (e) => {
+    if (state.editScope.type === "global") { e.preventDefault(); return; }
     e.preventDefault();
     requireAuthForEdit(() => {
       const area = $("pArea").value.trim();
@@ -7086,7 +7004,6 @@ function bindEvents() {
   $("legalCloseXBtn")?.addEventListener("click", () => closeModal("legalNoticeModal"));
   $("legalAcceptBtn")?.addEventListener("click", () => {
     try { localStorage.setItem(STORAGE_LEGAL_ACK_KEY, "1"); } catch (_) {}
-    if (state.fb.user) schedulePrivateVaultSave();
     closeModal("legalNoticeModal");
   });
   $("legalAdminLoginBtn")?.addEventListener("click", () => {
@@ -7171,8 +7088,7 @@ function bindEvents() {
     updateAuthAndScopeUi();
     if (state.fb.user) {
       pushToCloudNow(false);
-      if (isVaultDirty()) pushPrivateVaultToCloud(false, false);
-      showToast("🌐 החיבור חזר — מסנכרן הכל לענן ✓");
+      showToast("🌐 החיבור חזר — מסנכרן לענן ✓");
     }
   });
 
@@ -7192,27 +7108,13 @@ function bindEvents() {
     if (!file) return;
     if (!canEditNow()) { e.target.value = ""; openModal("authRequiredModal"); return; }
     try {
+      const epoch = scopeEpoch;
       const parsed = JSON.parse(await file.text());
+      if (epoch !== scopeEpoch) return;
       if (!parsed.dailyPhases || !parsed.guides) throw new Error("קובץ לא תואם ל-MH-LIFEWISE");
-      const pb = parsed._personalBackup;
-      delete parsed._personalBackup;
-      if (pb?.aiCfg && typeof pb.aiCfg === "object") {
-        const restoredAi = mergeAiCfgPreserveKeys(getAiCfg(), { ...pb.aiCfg, updatedAt: new Date().toISOString() });
-        localStorage.setItem(STORAGE_AI_KEY, JSON.stringify(restoredAi));
-        populateAiCfgUi();
-      }
-      if (pb?.uiPrefs && typeof pb.uiPrefs === "object") {
-        if (pb.uiPrefs.theme === "light" || pb.uiPrefs.theme === "dark") applyTheme(pb.uiPrefs.theme === "light", { skipCloud: true });
-        if (pb.uiPrefs.waterDate === todayIso() && pb.uiPrefs.waterCups !== undefined) {
-          state.ui.waterDate = todayIso();
-          state.ui.waterCups = Number(pb.uiPrefs.waterCups || 0);
-        }
-        saveUi({ syncCloud: false });
-      }
+      if (state.editScope.type === "global") throw new Error("שחזר גיבוי אישי רק במרחב האישי. תבנית ציבורית ישנה ניתנת לייבוא מהסטודיו.");
       state.data = mergeWithDefaults(parsed);
-      saveData("✅ הגיבוי המלא שוחזר וסונכרן לענן!");
-      if (state.fb.user && pb) await pushPrivateVaultToCloud(false, true);
-      renderAll(); closeModal("cloudModal");
+      saveData("✅ הגיבוי שוחזר בהצלחה!"); renderAll(); closeModal("cloudModal");
     } catch (err) { showToast("❌ שגיאה בייבוא: " + err.message, true); }
     finally { e.target.value = ""; }
   };
@@ -7246,48 +7148,24 @@ function bindEvents() {
   });
 
   $("resetDefaultsBtn").onclick = () => requireAuthForEdit(() => {
+    if (state.editScope.type === "global") return reloadFromCloud();
     if (!confirm("לאפס את המרחב הנוכחי לברירת המחדל הנקייה?")) return;
     state.data = deepClone(state.globalTemplate);
     saveData("↩️ אופס לברירת המחדל"); renderAll(); closeModal("cloudModal");
   });
 
-  $("saveFirebaseCfgBtn").onclick = () => {
-    const raw = $("firebaseCfgTextarea").value.trim();
-    if (!raw) {
-      localStorage.removeItem("MH-LIFEWISE_firebase_cfg_v1");
-      localStorage.removeItem("mh_life_firebase_cfg_v1");
-      showToast("הגדרות Firebase נוקו — מרענן...");
-      setTimeout(() => location.reload(), 500);
-      return;
-    }
-    try {
-      const parsed = JSON.parse(raw);
-      if (!parsed.apiKey || !parsed.projectId) throw new Error("חסר apiKey או projectId");
-      localStorage.setItem("MH-LIFEWISE_firebase_cfg_v1", JSON.stringify(parsed));
-      localStorage.removeItem("mh_life_firebase_cfg_v1");
-      showToast("✅ הגדרות Firebase נשמרו — מתחבר...");
-      setTimeout(() => location.reload(), 600);
-    } catch (err) { showToast("❌ JSON לא תקין: " + err.message, true); }
-  };
-
-  $("cloudSyncNowBtn").onclick = async () => {
-    const okData = await pushToCloudNow(false);
-    const okVault = await pushPrivateVaultToCloud(false, true);
-    if (okData && okVault) showToast("☁️ כל הנתונים, מפתחות ה-AI וההעדפות סונכרנו לענן ✓");
-    else if (okData) showToast("⚠️ הנתונים נשמרו, אך הכספת הפרטית נכשלה — פרסם firestore.rules המעודכן", true);
-  };
+  $("cloudSyncNowBtn").onclick = async () => { await flushCloudSaveNow(true); await vaultCtl.flush(); };
+  $("cloudReloadBtn").onclick = reloadFromCloud;
+  $("reloadPublishedBtn").onclick = reloadFromCloud;
+  $("editDockPublishBtn").onclick = publishPublicTemplate;
   $("cloudLogoutBtn").onclick = async () => {
     if (state.fb.auth && state.fb.mod) {
-      await flushCloudSaveNow(false);
-      await pushPrivateVaultToCloud(false, false);
-      if (state.fb.unsubVault) { state.fb.unsubVault(); state.fb.unsubVault = null; }
-      try {
-        localStorage.removeItem(STORAGE_AI_KEY);
-        localStorage.removeItem(STORAGE_VAULT_DIRTY_KEY);
-      } catch (_) {}
-      populateAiCfgUi();
+      if (state.editScope.type === "personal" && isLocalDirty() && !await flushCloudSaveNow(false)) {
+        if (!confirm("טרם נשמר גיבוי בענן. להתנתק בכל זאת? העותק המקומי נשאר בחשבון זה בדפדפן.")) return;
+      }
+      await vaultCtl.flush();
       await state.fb.mod.authMod.signOut(state.fb.auth);
-      showToast("התנתקת מהחשבון — המפתחות נוקו מקומית ונשארו שמורים בענן שלך");
+      showToast("התנתקת מהחשבון");
     }
   };
 
@@ -7302,7 +7180,7 @@ function bindEvents() {
   const persistScrollNow = (force = false) => {
     if (!force && pendingRestoreScrollY > 0 && Date.now() < restoreGuardUntil) return;
     state.ui.scrollY = Math.max(0, Math.round(window.scrollY || 0));
-    saveUi({ syncCloud: false });
+    saveUi();
   };
   const cancelPendingRestore = () => {
     if (pendingRestoreScrollY > 0) {
@@ -7319,17 +7197,17 @@ function bindEvents() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
       persistScrollNow(true);
-      if (state.cloudSyncStatus === "dirty" || isLocalDirty()) pushToCloudNow(false);
-      if (isVaultDirty()) pushPrivateVaultToCloud(false, false);
+      if (state.editScope.type === "personal" && isLocalDirty()) pushToCloudNow(false);
+      vaultCtl.flush();
     }
   });
   window.addEventListener("pagehide", () => {
     persistScrollNow(true);
-    if (state.cloudSyncStatus === "dirty" || isLocalDirty()) pushToCloudNow(false);
-    if (isVaultDirty()) pushPrivateVaultToCloud(false, false);
+    if (state.editScope.type === "personal" && isLocalDirty()) pushToCloudNow(false);
+    vaultCtl.flush();
   });
   window.addEventListener("beforeunload", (e) => {
-    if (state.cloudSyncStatus === "saving" || state.cloudSyncStatus === "dirty" || studioHasUnsaved) {
+    if (state.cloudSyncStatus === "saving" || state.cloudSyncStatus === "dirty" || studioHasUnsaved || state.publicPublishPending) {
       e.preventDefault();
       e.returnValue = "";
     }
@@ -7396,7 +7274,6 @@ function boot() {
   setTimeout(() => {
     if (state.isAdmin) return;
     if (ensureCms().legal?.showPopupToGuests === false) return;
-    if (localStorage.getItem(STORAGE_ADMIN_KNOWN_KEY) === "1") return;
     if (localStorage.getItem(STORAGE_LEGAL_ACK_KEY) === "1") return;
     if ($("legalCloseXBtn")) $("legalCloseXBtn").hidden = true;
     openModal("legalNoticeModal", { skipHistory: true });
