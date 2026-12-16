@@ -380,7 +380,7 @@ export function createVaultController({ storage, nowIso = () => new Date().toISO
 
   return {
     // --- מצב ---
-    getActiveKeys() { return S.keys ? { ...S.keys } : emptyKeys(); },
+    getActiveKeys() { return !S.locked && S.keys ? { ...S.keys } : emptyKeys(); },
     hasActiveKeys() { return Boolean(S.keys && (S.keys.gemini || S.keys.groq || S.keys.openrouter)); },
     isLocked() { return S.locked; },
     getSyncMode() { return S.syncMode || (S.uid ? "" : ""); },
@@ -429,7 +429,7 @@ export function createVaultController({ storage, nowIso = () => new Date().toISO
         return "saved";
       }
       if (S.syncMode === "enc") {
-        if (!S.pass) { S.keys = keys; return "needs-unlock"; }
+        if (!S.pass || S.locked) return "needs-unlock";
         applyKeys(keys);
         schedulePush();
         return "saved";
@@ -440,33 +440,27 @@ export function createVaultController({ storage, nowIso = () => new Date().toISO
         setStatus("local-only");
         return "saved";
       }
-      // חשבון מחובר שעוד לא בחר מצב — נדרשת הסכמה מפורשת לפני כל קשירה
-      S.keys = keys;
-      if (S.consentShownFor !== S.uid) {
-        S.consentShownFor = S.uid;
-        cb.onConsentRequired({ email: S.email, hasLocalKeys: true });
-        return "needs-consent";
-      }
-      // ההסכמה נדחתה בעבר ("לא עכשיו") — מפתחות שהוזנו בחשבון זה נשמרים
-      // מקומית בקישור לחשבון בלבד, בלי העלאה לענן ובלי ייבוא מפתחות אורח
-      S.syncMode = "local";
-      writeStore(scopedSyncFlagKey(S.uid), "local");
-      applyKeys(keys);
-      persistLocal();
-      setStatus("local-only");
-      return "saved";
+      // Keep candidate keys in the form until an explicit storage choice is made.
+      return "needs-consent";
     },
 
     // --- הסכמה מפורשת: הפעלת סנכרון מוצפן לחשבון הנוכחי ---
-    async enableSync({ passphrase, includeGuestKeys = false }) {
+    async enableSync({ passphrase, includeGuestKeys = false, newKeys = null }) {
       if (!S.uid) throw new Error("נדרש חשבון מחובר");
+      if (S.locked || S.remote || S.localEnc) throw new Error("כבר קיים גיבוי מוצפן. יש לשחזר אותו במקום ליצור גיבוי חדש.");
       if (!passphrase || String(passphrase).length < MIN_PASS_LENGTH) {
         const e = new Error(`סיסמת הכספת חייבת להיות לפחות ${MIN_PASS_LENGTH} תווים`);
         e.code = "weak-passphrase";
         throw e;
       }
-      // מפתחות שהוזנו זה עתה (ממתינים מהסכמה) גוברים על מפתחות אורח ישנים
-      let keys = (S.keys && (S.keys.gemini || S.keys.groq || S.keys.openrouter)) ? S.keys : null;
+      // Do not replace an existing backup before the server confirms that the slot is empty.
+      const uid = S.uid;
+      if (!S.fsMod?.getDocFromServer || !S.db) throw new Error("לא ניתן לוודא את מצב הגיבוי מול הענן. נסה שוב כשיש חיבור.");
+      const current = await S.fsMod.getDocFromServer(vaultRef(uid));
+      if (uid !== S.uid || S.locked || S.remote || S.localEnc || current.exists())
+        throw new Error("לא נוצר גיבוי חדש. החשבון השתנה או שכבר קיים גיבוי בענן.");
+      // Explicitly entered keys take precedence over an older guest copy.
+      let keys = newKeys ? sanitizeKeys(newKeys) : (S.keys && (S.keys.gemini || S.keys.groq || S.keys.openrouter)) ? S.keys : null;
       if (includeGuestKeys) {
         if (!keys) {
           const g = readStore(GUEST_AI_KEY);
@@ -487,9 +481,9 @@ export function createVaultController({ storage, nowIso = () => new Date().toISO
     },
 
     // --- הסכמה מפורשת: קישור מקומי בלבד לחשבון הנוכחי (בלי ענן) ---
-    bindLocalOnly({ includeGuestKeys = false } = {}) {
-      if (!S.uid) return;
-      let keys = (S.keys && (S.keys.gemini || S.keys.groq || S.keys.openrouter)) ? S.keys : null;
+    bindLocalOnly({ includeGuestKeys = false, newKeys = null } = {}) {
+      if (!S.uid || S.locked || S.syncMode === "enc") return;
+      let keys = newKeys ? sanitizeKeys(newKeys) : (S.keys && (S.keys.gemini || S.keys.groq || S.keys.openrouter)) ? S.keys : null;
       if (includeGuestKeys) {
         if (!keys) {
           const g = readStore(GUEST_AI_KEY);
@@ -515,7 +509,9 @@ export function createVaultController({ storage, nowIso = () => new Date().toISO
     async unlock(passphrase) {
       const source = S.remote || (S.localEnc ? { provider: S.localEnc.provider, enc: S.localEnc.enc, updatedAt: S.localEnc.updatedAt } : null);
       if (!source) { const e = new Error("אין כספת נעולה"); e.code = "no-vault"; throw e; }
+      const uid = S.uid;
       const plain = await decryptSecrets(String(passphrase), source.enc); // זורק wrong-passphrase
+      if (!uid || uid !== S.uid) throw new Error("החשבון השתנה לפני השלמת השחזור.");
       S.pass = String(passphrase);
       S.locked = false;
       S.syncMode = "enc";
@@ -543,7 +539,8 @@ export function createVaultController({ storage, nowIso = () => new Date().toISO
       if (!S.uid) return;
       if (S.syncMode === "enc" && S.locked) { const e = new Error("יש לבטל נעילה קודם"); e.code = "locked"; throw e; }
       if (deleteRemote && S.fsMod && S.db) {
-        try { await S.fsMod.deleteDoc(vaultRef(S.uid)); } catch (err) { cb.onError(err); }
+        await S.fsMod.deleteDoc(vaultRef(S.uid));
+        S.remote = null;
       }
       S.syncMode = "local";
       writeStore(scopedSyncFlagKey(S.uid), "local");

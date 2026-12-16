@@ -2,6 +2,7 @@ import { DEFAULT_LIFE_DATA } from "./default-data.js";
 import { getActiveFirebaseConfig } from "./firebase-config.js";
 import { publicTemplate, passiveHtml, safeColor } from "./public-template.js";
 import * as PrivateVault from "./private-vault.js";
+import { requestNutritionAi, testProvider, providerLabel } from "./nutrition-ai.js";
 
 const STORAGE_GUEST_KEY = "MH-LIFEWISE_guest_v2";
 const STORAGE_UI_KEY = "MH-LIFEWISE_ui_v2";
@@ -2274,134 +2275,59 @@ function openExerciseEditor(wk, existing = null) {
 // =========================================================================
 // TAB 4: NUTRITION, CALORIE TRACKER & MULTI-PROVIDER AI ENGINE
 // =========================================================================
+const aiFields = { provider: "aiProviderSelect", gemini: "aiKeyGemini", groq: "aiKeyGroq", openrouter: "aiKeyOpenRouter" };
+let aiTestRevision = 0;
+let aiFormDirty = false;
+
 function getAiCfg() {
-  try { return vaultCtl.getActiveKeys(); }
-  catch { return { provider: "auto", gemini: "", groq: "", openrouter: "", updatedAt: "" }; }
+  const c = vaultCtl.isLocked() ? PrivateVault.emptyKeys() : vaultCtl.getActiveKeys();
+  return { ...c, provider: c.provider === "free" ? "auto" : c.provider };
+}
+
+function readAiForm() {
+  return Object.fromEntries(Object.entries(aiFields).map(([key, id]) => [key, ($(id)?.value || "").trim()]));
+}
+
+function setAiTest(text = "", kind = "neutral") {
+  const el = $("aiTestResult");
+  if (!el) return;
+  el.textContent = text;
+  el.dataset.state = kind;
+  el.hidden = !text;
+}
+
+function clearAiTest() {
+  ++aiTestRevision;
+  if ($("aiTestCfgBtn")) $("aiTestCfgBtn").disabled = false;
+  setAiTest();
+}
+
+function updateAiFormStatus() {
+  const el = $("aiFormStatus");
+  if (!el) return;
+  const c = getAiCfg(), draft = readAiForm();
+  aiFormDirty = Object.keys(aiFields).some((name) => draft[name] !== c[name]);
+  const chosen = testProvider(draft.provider);
+  el.textContent = vaultCtl.isLocked() ? "המפתחות מהגיבוי אינם פעילים במכשיר זה. ניתן לשחזר אותם ידנית למטה."
+    : aiFormDirty ? "יש שינויים שלא נשמרו. בדיקת חיבור לא שומרת אותם."
+    : c[chosen] ? `מפתח פעיל: ${providerLabel(chosen)}. תקינותו נבדקת בלחיצה על בדוק חיבור.`
+    : `אין מפתח פעיל ל-${providerLabel(chosen)}. אפשר להזין מפתח ולבדוק, ואז לשמור.`;
 }
 
 function populateAiCfgUi() {
   const c = getAiCfg();
-  if ($("aiProviderSelect")) $("aiProviderSelect").value = c.provider;
-  if ($("aiKeyGemini")) $("aiKeyGemini").value = c.gemini;
-  if ($("aiKeyGroq")) $("aiKeyGroq").value = c.groq;
-  if ($("aiKeyOpenRouter")) $("aiKeyOpenRouter").value = c.openrouter;
+  for (const [name, id] of Object.entries(aiFields)) if ($(id)) $(id).value = c[name];
+  clearAiTest();
+  updateAiFormStatus();
   updateVaultButtonsVisibility();
 }
 
-async function saveAiCfgFromUi() {
-  const cfg = {
-    provider: $("aiProviderSelect")?.value || "auto",
-    gemini: ($("aiKeyGemini")?.value || "").replace(/\s+/g, ""),
-    groq: ($("aiKeyGroq")?.value || "").replace(/\s+/g, ""),
-    openrouter: ($("aiKeyOpenRouter")?.value || "").replace(/\s+/g, "")
-  };
-  const result = await vaultCtl.saveKeys(cfg);
-  if (result === "needs-unlock") openVaultUnlockModal(state.fb.user?.email || "");
-  return { cfg, result };
-}
-
-function extractAiJson(raw) {
-  const clean = String(raw || "").replace(/```json|```/gi, "").trim();
-  const s = clean.indexOf("{");
-  const e = clean.lastIndexOf("}");
-  if (s === -1 || e === -1 || e <= s) throw new Error("תגובת ה-AI לא הייתה בפורמט JSON תקין");
-  return JSON.parse(clean.slice(s, e + 1));
-}
-
-async function runNutritionAi(systemPrompt, userPrompt, { imageBase64 = null } = {}) {
-  const cfg = getAiCfg();
-
-  const callGemini = async () => {
-    const models = ["gemini-2.5-flash", "gemini-2.0-flash"];
-    let lastErr = "Gemini error";
-    for (const model of models) {
-      const parts = [{ text: `${systemPrompt}\n\n${userPrompt}` }];
-      if (imageBase64) parts.push({ inline_data: { mime_type: "image/jpeg", data: imageBase64 } });
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(cfg.gemini)}`,
-        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts }] }) }
-      );
-      const json = await res.json().catch(() => ({}));
-      if (res.ok) {
-        const txt = json?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
-        if (txt) return { text: txt, engine: `Google Gemini (${model})` };
-      }
-      lastErr = json?.error?.message || `HTTP ${res.status}`;
-    }
-    throw new Error(lastErr);
-  };
-
-  const callOpenAiCompat = async (url, key, model, extraHeaders = {}) => {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, ...extraHeaders },
-      body: JSON.stringify({
-        model,
-        temperature: 0.35,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt }
-        ]
-      })
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(json?.error?.message || `HTTP ${res.status}`);
-    const txt = json?.choices?.[0]?.message?.content?.trim();
-    if (!txt) throw new Error("תגובה ריקה");
-    return txt;
-  };
-
-  const callKeylessFree = async () => {
-    const res = await fetch("https://text.pollinations.ai/", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "openai",
-        private: true,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt }
-        ]
-      })
-    });
-    if (!res.ok) throw new Error(`Free AI HTTP ${res.status}`);
-    const txt = (await res.text()).trim();
-    if (!txt || txt.startsWith("<!DOCTYPE")) throw new Error("תגובה לא תקינה מהמנוע החינמי");
-    return { text: txt, engine: "מנוע חינמי ללא מפתח" };
-  };
-
-  if (imageBase64) {
-    if (!cfg.gemini) {
-      throw new Error("לניתוח תמונות אוכל נדרש מפתח חינמי של Google Gemini (לחץ על '⚙️ מפתחות AI' והדבק מפתח מ-AI Studio).");
-    }
-    return await callGemini();
-  }
-
-  const runners = {
-    gemini: cfg.gemini ? callGemini : null,
-    groq: cfg.groq ? async () => ({
-      text: await callOpenAiCompat("https://api.groq.com/openai/v1/chat/completions", cfg.groq, "llama-3.3-70b-versatile"),
-      engine: "Groq (Llama 3.3)"
-    }) : null,
-    openrouter: cfg.openrouter ? async () => ({
-      text: await callOpenAiCompat("https://openrouter.ai/api/v1/chat/completions", cfg.openrouter, "openrouter/free", { "HTTP-Referer": location.origin, "X-Title": "MH-LIFEWISE" }),
-      engine: "OpenRouter"
-    }) : null,
-    free: callKeylessFree
-  };
-
-  const baseOrder = ["gemini", "groq", "openrouter", "free"];
-  const order = cfg.provider !== "auto" && runners[cfg.provider]
-    ? [cfg.provider, ...baseOrder.filter((k) => k !== cfg.provider)]
-    : baseOrder;
-
-  const errs = [];
-  for (const name of order) {
-    if (!runners[name]) continue;
-    try { return await runners[name](); }
-    catch (err) { errs.push(`${name}: ${err.message}`); }
-  }
-  throw new Error(`כל מנועי ה-AI נכשלו (${errs.join(" | ")}). מומלץ להזין מפתח Gemini חינמי בהגדרות${vaultCtl.isLocked() ? " — הכספת נעולה, בטל נעילה ב-'⚙️ מפתחות AI'" : ""}.`);
+async function runNutritionAi(systemPrompt, userPrompt, options = {}) {
+  const epoch = scopeEpoch;
+  if (vaultCtl.isLocked()) throw new Error("מפתחות ה-AI מוצפנים. לשחזור במכשיר הזה, פתח את הגדרות ה-AI.");
+  const result = await requestNutritionAi(getAiCfg(), systemPrompt, userPrompt, { ...options, stillCurrent: () => epoch === scopeEpoch });
+  if (result.notes.length && epoch === scopeEpoch) showToast(`⚠️ נעשה שימוש בספק חלופי: ${result.engine}. ${result.notes.join(" ")}`, true);
+  return result;
 }
 
 function getNutritionTargets() {
@@ -2619,9 +2545,9 @@ async function analyzeFoodWithAi(customText = null, customMeal = null) {
 תיאור האוכל: ${text || "זהה את כל המרכיבים והכמויות המשוערות מתוך התמונה המצורפת."}`;
 
   try {
-    const { text: rawOut, engine } = await runNutritionAi(sysPrompt, userPrompt, { imageBase64: imgB64 });
+    const { parsed, engine } = await runNutritionAi(sysPrompt, userPrompt, { imageBase64: imgB64, jsonOutput: true,
+      validate: (data) => ["calories", "protein", "carbs", "fat", "fiber"].every((k) => Number.isFinite(data[k]) && data[k] >= 0) });
     if (epoch !== scopeEpoch) return;
-    const parsed = extractAiJson(rawOut);
     state.data.calorieLogs = state.data.calorieLogs || [];
     state.data.calorieLogs.unshift({
       id: uid("cal"),
@@ -2714,10 +2640,9 @@ async function generateAiMealPlan() {
 דגש מיוחד לתפריט זה: ${focus || "תפריט יום רגיל מאוזן וקל להכנה (4 ארוחות: בוקר, צהריים, ביניים, ערב)"}.`;
 
   try {
-    const { text, engine } = await runNutritionAi(sysPrompt, userPrompt);
+    const { parsed, engine } = await runNutritionAi(sysPrompt, userPrompt, { jsonOutput: true,
+      validate: (data) => Array.isArray(data.meals) && data.meals.length > 0 && data.meals.every((m) => m && typeof m.name === "string" && m.name.trim() && Number.isFinite(m.calories) && m.calories >= 0) });
     if (epoch !== scopeEpoch) return;
-    const parsed = extractAiJson(text);
-    if (!Array.isArray(parsed.meals) || !parsed.meals.length) throw new Error("התפריט שהתקבל ריק");
     state.data.aiMealPlans = state.data.aiMealPlans || [];
     state.data.aiMealPlans.unshift({
       id: uid("plan"),
@@ -4680,6 +4605,8 @@ function getGuestData() {
 
 function parkCurrentScope() {
   ++scopeEpoch;
+  clearAiTest();
+  aiFormDirty = false;
   confirmedPersonalScope = false;
   state.activeSavePromise = null;
   state.pendingBannerKey = null;
@@ -4860,37 +4787,31 @@ async function importLegacyPublicDraft() {
 const vaultCtl = PrivateVault.createVaultController({
   storage: localStorage,
   callbacks: {
-    onStatus: ({ status, message }) => updateVaultStatusUi(status, message),
+    onStatus: ({ status }) => updateVaultStatusUi(status),
     onKeysApplied: () => {
-      if ($("cloudModal")?.classList.contains("open")) populateAiCfgUi();
+      if ($("cloudModal")?.classList.contains("open") && !aiFormDirty) populateAiCfgUi();
       updateVaultButtonsVisibility();
-    },
-    onConsentRequired: ({ email, hasLocalKeys }) => openVaultConsentModal({ email, hasLocalKeys }),
-    onUnlockRequired: ({ email }) => openVaultUnlockModal(email),
-    onError: (err) => {
-      if (err?.code === "permission-denied") {
-        showToast("⚠️ גישה לכספת נדחתה — ודא שפרסמת את firestore.rules העדכני ב-Firebase Console.", true);
-      }
     }
   }
 });
 vaultCtl.initGuest();
 
-function updateVaultStatusUi(status = "guest", errMsg = "") {
+function updateVaultStatusUi(status = "guest") {
   const el = $("aiVaultStatus");
   if (!el) return;
   const map = {
     "guest": ["💾 מצב כספת: מקומי בלבד (אורח) — התחבר עם Google כדי לסנכרן מפתחות לחשבון שלך.", "var(--text-muted)"],
-    "local-only": ["💾 המפתחות מקושרים לחשבון שלך ונשמרים בדפדפן בלבד — אפשר להפעיל סנכרון מוצפן לענן.", "var(--text-muted)"],
+    "local-only": ["💾 אחסון במכשיר זה. ניתן לבחור גיבוי מוצפן לענן בהגדרות.", "var(--text-muted)"],
     "syncing": ["☁️ מסנכרן מפתחות מוצפנים לכספת הפרטית שלך...", "var(--text-muted)"],
-    "synced": ["🔐 מסונכרן מוצפן (AES-256) — רק סיסמת הכספת פותחת; גם מנהל האתר וגם Google לא יכולים לקרוא.", "var(--accent)"],
-    "locked": ["🔒 הכספת נעולה — הזן סיסמת כספת כדי לשחזר את המפתחות במכשיר זה.", "var(--danger)"],
-    "error": [`⚠️ סנכרון הכספת נכשל${errMsg ? `: ${errMsg}` : ""} — המפתחות שמורים בדפדפן וייסנכרנו בניסיון הבא.`, "var(--danger)"]
+    "synced": ["☁️ גיבוי מפתחות מוצפן פעיל.", "var(--accent)"],
+    "locked": ["🔒 קיים גיבוי מוצפן. פתיחתו במכשיר זה דורשת שחזור ידני.", "var(--danger)"],
+    "error": ["⚠️ גיבוי המפתחות לענן לא אומת. בדוק חיבור והרשאות, ונסה לשמור שוב.", "var(--danger)"]
   };
   const [txt, color] = map[status] || map["guest"];
   el.textContent = txt;
   el.style.color = color;
   updateVaultButtonsVisibility();
+  if ($("cloudModal")?.classList.contains("open")) updateAiFormStatus();
 }
 
 function updateVaultButtonsVisibility() {
@@ -4899,8 +4820,13 @@ function updateVaultButtonsVisibility() {
   if (!enableBtn || !disableBtn) return;
   const signedIn = vaultCtl.isSignedIn();
   const mode = vaultCtl.getSyncMode();
-  enableBtn.hidden = !(signedIn && mode !== "enc");
-  disableBtn.hidden = !(signedIn && mode === "enc");
+  const locked = vaultCtl.isLocked();
+  enableBtn.hidden = !(signedIn && mode !== "enc" && !locked);
+  disableBtn.hidden = !(signedIn && mode === "enc" && !locked);
+  $("aiRestoreVaultBtn").hidden = !(signedIn && locked);
+  $("aiSaveCfgBtn").hidden = locked || (signedIn && mode === "");
+  $("aiSaveLocalCfgBtn").hidden = !(signedIn && mode === "" && !locked);
+  for (const [name, id] of Object.entries(aiFields)) if (name !== "provider" && $(id)) $(id).disabled = locked;
 }
 
 function openVaultConsentModal({ email = "", hasLocalKeys = false } = {}) {
@@ -4927,7 +4853,8 @@ async function submitVaultConsentSync() {
   if (p1 !== p2) { errEl.textContent = "הסיסמאות אינן זהות"; return; }
   errEl.textContent = "";
   try {
-    const ok = await vaultCtl.enableSync({ passphrase: p1, includeGuestKeys: true });
+    const ok = await vaultCtl.enableSync({ passphrase: p1, includeGuestKeys: true, newKeys: aiFormDirty ? readAiForm() : null });
+    populateAiCfgUi();
     closeModal("vaultConsentModal");
     if (ok) showToast("🔐 סנכרון מוצפן הופעל — המפתחות שמורים בכספת הפרטית שלך ✓");
     else showToast("⚠️ ההצפנה הוכנה אך ההעלאה נכשלה — היא תתבצע מחדש בשמירה הבאה", true);
@@ -4937,7 +4864,8 @@ async function submitVaultConsentSync() {
 }
 
 function submitVaultConsentLocal() {
-  vaultCtl.bindLocalOnly({ includeGuestKeys: true });
+  vaultCtl.bindLocalOnly({ includeGuestKeys: true, newKeys: aiFormDirty ? readAiForm() : null });
+  populateAiCfgUi();
   closeModal("vaultConsentModal");
   showToast("💾 המפתחות קושרו לחשבון שלך ויישמרו בדפדפן בלבד");
 }
@@ -6867,39 +6795,55 @@ function bindEvents() {
     }
   };
 
-  $("aiSaveCfgBtn").onclick = async () => {
-    const { result } = await saveAiCfgFromUi();
-    if (result === "needs-consent") return; // חלון ההסכמה נפתח — אין הודעת ביניים
-    if (result === "needs-unlock") return showToast("🔒 הכספת נעולה — בטל נעילה כדי לסנכרן", true);
-    const mode = vaultCtl.getSyncMode();
-    showToast(mode === "enc"
-      ? "✅ מפתחות ה-AI נשמרו ומסונכרנו מוצפנים לכספת שלך"
-      : vaultCtl.isSignedIn()
-        ? "✅ מפתחות ה-AI נשמרו בדפדפן (מקושר לחשבון שלך, ללא ענן)"
-        : "✅ מפתחות ה-AI נשמרו בדפדפן (אורח — לא מסתנכרן)");
-  };
-  $("aiTestCfgBtn").onclick = async () => {
-    const { result } = await saveAiCfgFromUi();
-    const out = $("aiTestResult");
-    if (result === "needs-consent" || result === "needs-unlock") {
-      out.textContent = result === "needs-unlock" ? "🔒 בטל נעילת כספת קודם" : "🔐 אשר קישור/סנכרון קודם";
-      out.style.color = "var(--danger)";
-      return;
+  for (const id of Object.values(aiFields)) {
+    $(id).addEventListener("input", () => { clearAiTest(); updateAiFormStatus(); });
+    $(id).addEventListener("change", updateAiFormStatus);
+  }
+  const saveAiSettings = async (local = false) => {
+    clearAiTest();
+    if (vaultCtl.isLocked()) return setAiTest("יש לשחזר את המפתחות לפני שמירה.", "error");
+    const epoch = scopeEpoch;
+    const result = await vaultCtl.saveKeys(readAiForm());
+    if (epoch !== scopeEpoch) return;
+    if (result === "needs-unlock") return setAiTest("שמירה לענן דורשת שחזור ידני של הגיבוי הקיים.", "error");
+    if (result === "needs-consent" && !local) {
+      return setAiTest("טרם נשמר. בחר שמירה במכשיר זה או הפעל גיבוי מוצפן.");
     }
-    out.textContent = "⏳ בודק חיבור...";
-    out.style.color = "var(--text-muted)";
+    if (result === "needs-consent") vaultCtl.bindLocalOnly({ newKeys: readAiForm() });
+    populateAiCfgUi();
+    setAiTest(vaultCtl.getSyncMode() === "enc"
+      ? "המפתחות פעילים כאן. מצב הגיבוי לענן מופיע למטה."
+      : "המפתחות נשמרו במכשיר הזה.", "ok");
+  };
+  $("aiSaveCfgBtn").onclick = () => saveAiSettings();
+  $("aiSaveLocalCfgBtn").onclick = () => saveAiSettings(true);
+  $("aiTestCfgBtn").onclick = async () => {
+    const epoch = scopeEpoch;
+    const revision = ++aiTestRevision;
+    const btn = $("aiTestCfgBtn");
+    const draft = readAiForm();
+    const provider = testProvider(draft.provider);
+    if (vaultCtl.isLocked()) return setAiTest("המפתח מהגיבוי אינו פעיל. בחר שחזור מפתחות כדי לבדוק אותו.", "error");
+    if (!draft[provider]) return setAiTest(`לא נבדק ${providerLabel(provider)}: אין מפתח בשדה.`, "error");
+    const draftKey = draft[provider] !== getAiCfg()[provider];
+    btn.disabled = true;
+    setAiTest(`בודק את ${providerLabel(provider)} בלבד…`);
     try {
-      const { engine } = await runNutritionAi("החזר JSON בלבד.", 'החזר: {"ok":true}');
-      out.textContent = `✅ עובד דרך ${engine}`;
-      out.style.color = "var(--accent)";
+      const { engine } = await requestNutritionAi(draft, "Return a JSON object only.", 'Return exactly {"ok":true}.', {
+        only: provider, jsonOutput: true, validate: (data) => data.ok === true
+      });
+      if (epoch === scopeEpoch && revision === aiTestRevision)
+        setAiTest(`✅ ${engine} ענה בהצלחה${draftKey ? ". המפתח עדיין לא נשמר." : "."}`, "ok");
     } catch (err) {
-      out.textContent = `❌ ${err.message}`;
-      out.style.color = "var(--danger)";
+      if (epoch === scopeEpoch && revision === aiTestRevision) setAiTest(`⚠️ ${err.message} לא הופעל ספק חלופי.`, "error");
+    } finally {
+      if (epoch === scopeEpoch && revision === aiTestRevision) btn.disabled = false;
     }
   };
 
   // 🔐 כספת מוצפנת — הסכמה, ביטול נעילה, הפעלה/כיבוי סנכרון
-  $("aiEnableSyncBtn").onclick = () => openVaultConsentModal({ email: state.fb.user?.email || "", hasLocalKeys: vaultCtl.hasActiveKeys() });
+  $("aiEnableSyncBtn").onclick = () => openVaultConsentModal({ email: state.fb.user?.email || "", hasLocalKeys: vaultCtl.hasActiveKeys() || Object.values(readAiForm()).slice(1).some(Boolean) });
+  $("aiRestoreVaultBtn").onclick = () => openVaultUnlockModal(state.fb.user?.email || "");
   $("aiDisableSyncBtn").onclick = async () => {
     if (!confirm("לכבות את סנכרון הענן ולמחוק את הכספת המוצפנת מהענן? המפתחות יישארו בדפדפן זה בלבד.")) return;
     try { await vaultCtl.disableSync({ deleteRemote: true }); showToast("🗑️ הסנכרון כובה והכספת נמחקה מהענן"); }
@@ -6910,7 +6854,6 @@ function bindEvents() {
   $("vaultConsentLaterBtn").onclick = () => { vaultCtl.dismissConsent(); closeModal("vaultConsentModal"); };
   $("vaultUnlockBtn").onclick = submitVaultUnlock;
   $("vaultUnlockLaterBtn").onclick = () => closeModal("vaultUnlockModal");
-  $("vaultUnlockResetBtn").onclick = () => { closeModal("vaultUnlockModal"); openVaultConsentModal({ email: state.fb.user?.email || "", hasLocalKeys: vaultCtl.hasActiveKeys() }); };
   $("vaultUnlockPass")?.addEventListener("keydown", (e) => { if (e.key === "Enter") submitVaultUnlock(); });
   // Journal & Pain
   $("journalForm").onsubmit = (e) => {

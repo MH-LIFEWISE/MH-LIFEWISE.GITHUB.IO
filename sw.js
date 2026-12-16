@@ -1,5 +1,5 @@
-// MH-LIFEWISE Service Worker v5.0 — Full CMS, Ad-Free Video Shield, Instant Update & Auth-Safe
-const CACHE_NAME = 'MH-LIFE-OS-v5.0';
+// MH-LIFEWISE Service Worker v5.1 — Full CMS, Ad-Free Video Shield, Instant Update & Auth-Safe
+const CACHE_NAME = 'MH-LIFE-OS-v5.1-gemini';
 
 const AD_BLOCK_HOSTS = [
   'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
@@ -20,6 +20,7 @@ const CORE_ASSETS = [
   './index.html',
   './styles.css',
   './app.js',
+  './nutrition-ai.js',
   './default-data.js',
   './firebase-config.js',
   './private-vault.js',

@@ -1539,3 +1539,9 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
   body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: calc(178px + env(safe-area-inset-bottom, 0px)); }
   body:has(.modal-backdrop.open) #toastContainer { top: calc(12px + env(safe-area-inset-top, 0px)); bottom: auto; }
 }
+
+/* AI setup: status stays on the card instead of taking over the screen. */
+.ai-form-status { margin: 0 0 9px; font-size: .84rem; color: var(--text-muted); }
+.ai-test-result { margin: 10px 0 3px; padding: 9px 11px; border-inline-start: 3px solid var(--accent-2); font-size: .86rem; line-height: 1.55; background: var(--accent-soft); overflow-wrap: anywhere; }
+.ai-test-result[data-state="ok"] { border-inline-start-color: var(--accent); }
+.ai-test-result[data-state="error"] { border-inline-start-color: var(--danger); background: var(--danger-soft); }

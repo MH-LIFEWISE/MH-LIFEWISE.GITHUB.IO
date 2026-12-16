@@ -730,42 +730,44 @@
         </div>
 
         <div class="card private-account-only" style="margin-bottom:14px;">
-          <h4 style="margin:0 0 6px;">✨ הגדרות מנוע AI (לקלוריות, צילום אוכל ותפריטים)</h4>
+          <h4 style="margin:0 0 6px;">הגדרות מנוע AI (לקלוריות, צילום אוכל ותפריטים)</h4>
           <p style="margin:0 0 10px;font-size:0.83rem;color:var(--text-muted);">
-            המפתחות נשמרים בדפדפן, ובאופן מומלץ: אחרי התחברות Google ואישור מפורש — מסונכרנים <strong>מוצפנים (AES-256)</strong> לכספת פרטית שרק <strong>סיסמת כספת שאתה בוחר</strong> פותחת (גם מנהל האתר וגם Google לא יכולים לקרוא). מפתח חינמי של <strong>Google Gemini</strong> מאפשר גם לנתח <strong>צילומי צלחות אוכל</strong>! בלי מפתח המערכת תשתמש במנוע טקסט חינמי אוטומטי.
+            Gemini מנתח טקסט ותמונות אוכל. בדיקת חיבור בודקת את הספק שנבחר (באוטומטי: Gemini), בלי לשמור ובלי לעבור לספק אחר. בשימוש רגיל, טקסט עשוי לעבור לספק חלופי שהגדרת. תמונות נשלחות רק ל-Gemini. מצב הגיבוי מופיע למטה.
           </p>
           <div class="form-group">
             <label for="aiProviderSelect">מנוע AI מועדף (עם גיבוי אוטומטי)</label>
             <select id="aiProviderSelect" class="input-field">
-              <option value="auto">🔄 אוטומטי (מנסה Gemini ← Groq ← OpenRouter ← חינמי)</option>
-              <option value="gemini">🔹 Google Gemini (מומלץ • תומך בצילומי אוכל!)</option>
-              <option value="groq">⚡ Groq — Llama 3.3 (מהיר מאוד)</option>
-              <option value="openrouter">🌐 OpenRouter (מודלים חינמיים)</option>
-              <option value="free">🆓 חינמי ללא מפתח (טקסט בלבד)</option>
+              <option value="auto">אוטומטי (Gemini קודם)</option>
+              <option value="gemini">Google Gemini (מומלץ • תומך בצילומי אוכל!)</option>
+              <option value="groq">Groq (GPT-OSS 120B)</option>
+              <option value="openrouter">OpenRouter (מודלים חינמיים)</option>
             </select>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label for="aiKeyGemini">🔹 Gemini API Key (<a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>)</label>
-              <input type="password" id="aiKeyGemini" class="input-field" dir="ltr" placeholder="AIza...">
+              <label for="aiKeyGemini">Gemini API Key (<a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>)</label>
+              <input type="password" id="aiKeyGemini" class="input-field" dir="ltr" placeholder="Google AI Studio API key" autocomplete="off" autocapitalize="off" spellcheck="false">
             </div>
             <div class="form-group">
-              <label for="aiKeyGroq">⚡ Groq API Key (<a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>)</label>
-              <input type="password" id="aiKeyGroq" class="input-field" dir="ltr" placeholder="gsk_...">
+              <label for="aiKeyGroq">Groq API Key (<a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>)</label>
+              <input type="password" id="aiKeyGroq" class="input-field" dir="ltr" placeholder="gsk_..." autocomplete="off" autocapitalize="off" spellcheck="false">
             </div>
           </div>
           <div class="form-group">
-            <label for="aiKeyOpenRouter">🌐 OpenRouter API Key (<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>)</label>
-            <input type="password" id="aiKeyOpenRouter" class="input-field" dir="ltr" placeholder="sk-or-...">
+            <label for="aiKeyOpenRouter">OpenRouter API Key (<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>)</label>
+            <input type="password" id="aiKeyOpenRouter" class="input-field" dir="ltr" placeholder="sk-or-..." autocomplete="off" autocapitalize="off" spellcheck="false">
           </div>
+          <p id="aiFormStatus" class="ai-form-status"></p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <button type="button" id="aiSaveCfgBtn" class="btn btn-sm btn-primary">💾 שמור מפתחות AI</button>
-            <button type="button" id="aiTestCfgBtn" class="btn btn-sm btn-soft">🔍 בדוק חיבור AI</button>
-            <button type="button" id="aiEnableSyncBtn" class="btn btn-sm btn-primary" hidden>🔐 הפעל סנכרון מוצפן לענן</button>
-            <button type="button" id="aiDisableSyncBtn" class="btn btn-sm btn-danger" hidden>🗑️ כבה סנכרון ומחק מהענן</button>
-            <span id="aiTestResult" style="font-size:0.83rem;font-weight:700;"></span>
+            <button type="button" id="aiSaveCfgBtn" class="btn btn-sm btn-primary">שמור מפתחות AI</button>
+            <button type="button" id="aiSaveLocalCfgBtn" class="btn btn-sm btn-primary" hidden>שמור במכשיר זה</button>
+            <button type="button" id="aiTestCfgBtn" class="btn btn-sm btn-soft">בדוק חיבור AI</button>
+            <button type="button" id="aiEnableSyncBtn" class="btn btn-sm btn-primary" hidden>הפעל סנכרון מוצפן לענן</button>
+            <button type="button" id="aiDisableSyncBtn" class="btn btn-sm btn-danger" hidden>כבה סנכרון ומחק מהענן</button>
+            <button type="button" id="aiRestoreVaultBtn" class="btn btn-sm btn-soft" hidden>שחזור מפתחות מהענן</button>
           </div>
-          <div id="aiVaultStatus" style="margin-top:8px;font-size:0.83rem;font-weight:700;color:var(--text-muted);">💾 מצב כספת: מקומי בלבד — התחבר עם Google כדי לסנכרן מפתחות לחשבון שלך.</div>
+          <p id="aiTestResult" class="ai-test-result" role="status" aria-live="polite" hidden></p>
+          <div id="aiVaultStatus" style="margin-top:8px;font-size:0.83rem;font-weight:700;color:var(--text-muted);">מצב כספת: מקומי בלבד — התחבר עם Google כדי לסנכרן מפתחות לחשבון שלך.</div>
         </div>
 
 
@@ -791,7 +793,7 @@
           נמצאו מפתחות שמורים בדפדפן זה. ערכיהם לא מוצגים כאן ולא יועלו לענן בלי שתבחר זאת במפורש.
         </p>
         <p style="margin:0 0 10px;font-size:0.85rem;color:var(--text-muted);">
-          בסנכרון מוצפן המפתחות מוצפנים בדפדפן שלך (AES-256) עם <strong>סיסמת כספת שרק אתה יודע</strong> לפני העלאה — גם מנהל האתר וגם Google לא יכולים לקרוא אותם. סיסמת הכספת אינה נשמרת בשום מקום; אם תשכח אותה, תצטרך להזין את המפתחות מחדש ולאפס את הכספת.
+          הגיבוי מוצפן בדפדפן לפני ההעלאה. בחר סיסמה נפרדת שתשמש לשחזור הגיבוי. כניסה עם Google בלבד אינה מפענחת אותו.
         </p>
         <div class="form-group">
           <label for="vaultPass1">סיסמת כספת (לפחות 8 תווים)</label>
@@ -828,12 +830,11 @@
         </div>
         <div id="vaultUnlockErr" style="min-height:1.2em;font-size:0.85rem;font-weight:700;color:var(--danger);"></div>
         <p style="margin:0;font-size:0.8rem;color:var(--text-muted);">
-          שכחת את סיסמת הכספת? אי אפשר לשחזר אותה (היא לא נשמרת בשום מקום) — אפשר לאפס את הכספת עם סיסמה חדשה ולהזין מפתחות מחדש ב"⚙️ מפתחות AI".
+          כניסה עם Google לא מחליפה את סיסמת השחזור. סגירת החלון לא מוחקת את הגיבוי.
         </p>
       </div>
       <div class="modal-footer" style="display:flex;gap:8px;flex-wrap:wrap;">
         <button type="button" id="vaultUnlockBtn" class="btn btn-sm btn-primary">🔓 פתח כספת</button>
-        <button type="button" id="vaultUnlockResetBtn" class="btn btn-sm btn-soft">🔄 שכחתי — אפס עם סיסמה חדשה</button>
         <button type="button" id="vaultUnlockLaterBtn" class="btn btn-sm">לא עכשיו</button>
       </div>
     </div>
