@@ -1545,3 +1545,11 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
 .ai-test-result { margin: 10px 0 3px; padding: 9px 11px; border-inline-start: 3px solid var(--accent-2); font-size: .86rem; line-height: 1.55; background: var(--accent-soft); overflow-wrap: anywhere; }
 .ai-test-result[data-state="ok"] { border-inline-start-color: var(--accent); }
 .ai-test-result[data-state="error"] { border-inline-start-color: var(--danger); background: var(--danger-soft); }
+
+/* Device key indicators in AI settings. An indicator never shows key text. */
+.ai-key-status { display:inline-block; margin-inline-start:4px; font-size:0.75rem; white-space:nowrap; }
+.ai-key-status[data-state="saved"] { color:var(--accent); }
+.ai-key-status[data-state="draft"] { color:var(--text); }
+.ai-key-status[data-state="empty"] { color:var(--text-muted); }
+
+.ai-form-status:empty { display:none; }

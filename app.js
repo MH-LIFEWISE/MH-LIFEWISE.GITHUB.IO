@@ -7,7 +7,6 @@ import { requestNutritionAi, testProvider, providerLabel } from "./nutrition-ai.
 const STORAGE_GUEST_KEY = "MH-LIFEWISE_guest_v2";
 const STORAGE_UI_KEY = "MH-LIFEWISE_ui_v2";
 const STORAGE_THEME_KEY = "MH-LIFEWISE_theme_v1";
-const STORAGE_AI_KEY = "MH-LIFEWISE_ai_cfg_v1";
 const STORAGE_LEGAL_ACK_KEY = "MH-LIFEWISE_legal_ack_v1";
 const PUBLIC_TEMPLATE_ID = "publicV3";
 const ADMIN_ROLES = "lifeOsAdminsV3";
@@ -596,6 +595,7 @@ function openModal(id, opts = {}) {
   const el = $(id);
   if (!el) return;
   const wasOpen = el.classList.contains("open");
+  if (!wasOpen && id === "cloudModal") populateAiCfgUi();
   el.classList.add("open");
   if (!wasOpen && !opts.skipHistory) pushNavHistoryEntry("modal", id);
 }
@@ -605,6 +605,8 @@ function closeModal(id, opts = {}) {
   if (!el) return;
   const wasOpen = el.classList.contains("open");
   el.classList.remove("open");
+  if (wasOpen && id === "cloudModal") resetAiForm();
+  if (wasOpen && id === "vaultUnlockModal") resetVaultUnlock();
   if (wasOpen && !opts.fromBack && !opts.skipHistoryBack) popModalHistoryIfTop(id);
 }
 
@@ -616,7 +618,7 @@ function closeVideoModal(opts) {
 
 function closeAllModals(opts = {}) {
   closeVideoModal({ skipHistoryBack: true, ...opts });
-  document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
+  document.querySelectorAll(".modal-backdrop.open").forEach((m) => closeModal(m.id, { skipHistoryBack: true }));
 }
 
 // =========================================================================
@@ -2278,9 +2280,11 @@ function openExerciseEditor(wk, existing = null) {
 const aiFields = { provider: "aiProviderSelect", gemini: "aiKeyGemini", groq: "aiKeyGroq", openrouter: "aiKeyOpenRouter" };
 let aiTestRevision = 0;
 let aiFormDirty = false;
+let vaultUnlockRevision = 0;
+let aiVaultStatus = {};
 
 function getAiCfg() {
-  const c = vaultCtl.isLocked() ? PrivateVault.emptyKeys() : vaultCtl.getActiveKeys();
+  const c = vaultCtl.getActiveKeys();
   return { ...c, provider: c.provider === "free" ? "auto" : c.provider };
 }
 
@@ -2298,7 +2302,10 @@ function setAiTest(text = "", kind = "neutral") {
 
 function clearAiTest() {
   ++aiTestRevision;
-  if ($("aiTestCfgBtn")) $("aiTestCfgBtn").disabled = false;
+  if ($("aiTestCfgBtn")) {
+    delete $("aiTestCfgBtn").dataset.testing;
+    $("aiTestCfgBtn").disabled = vaultCtl.isBusy();
+  }
   setAiTest();
 }
 
@@ -2307,14 +2314,35 @@ function updateAiFormStatus() {
   if (!el) return;
   const c = getAiCfg(), draft = readAiForm();
   aiFormDirty = Object.keys(aiFields).some((name) => draft[name] !== c[name]);
-  const chosen = testProvider(draft.provider);
-  el.textContent = vaultCtl.isLocked() ? "המפתחות מהגיבוי אינם פעילים במכשיר זה. ניתן לשחזר אותם ידנית למטה."
-    : aiFormDirty ? "יש שינויים שלא נשמרו. בדיקת חיבור לא שומרת אותם."
-    : c[chosen] ? `מפתח פעיל: ${providerLabel(chosen)}. תקינותו נבדקת בלחיצה על בדוק חיבור.`
-    : `אין מפתח פעיל ל-${providerLabel(chosen)}. אפשר להזין מפתח ולבדוק, ואז לשמור.`;
+  for (const name of ["gemini", "groq", "openrouter"]) {
+    const badge = $(aiFields[name] + "Status");
+    const changed = c[name] !== draft[name];
+    badge.textContent = aiVaultStatus.loading ? "טוען…" : changed ? "שינוי לא שמור" : c[name] ? "מפתח שמור" : "אין מפתח";
+    badge.dataset.state = changed ? "draft" : c[name] ? "saved" : "empty";
+  }
+  el.textContent = aiVaultStatus.loading ? "טוען מפתחות שנשמרו בדפדפן הזה…"
+    : aiVaultStatus.saving ? "שומר מפתחות בדפדפן הזה…"
+    : aiFormDirty ? "יש שינויים שלא נשמרו. אפשר לבדוק חיבור לפני השמירה."
+    : "";
+}
+
+function setAiKeysVisible(visible) {
+  for (const name of ["gemini", "groq", "openrouter"]) $(aiFields[name]).type = visible ? "text" : "password";
+  const btn = $("aiRevealKeysBtn");
+  btn.setAttribute("aria-pressed", String(visible));
+  btn.textContent = visible ? "הסתר מפתחות" : "הצג מפתחות";
+}
+
+function resetAiForm() {
+  setAiKeysVisible(false);
+  $("aiLegacyRecovery").open = false;
+  for (const [name, id] of Object.entries(aiFields)) $(id).value = name === "provider" ? "auto" : "";
+  aiFormDirty = false;
+  clearAiTest();
 }
 
 function populateAiCfgUi() {
+  setAiKeysVisible(false);
   const c = getAiCfg();
   for (const [name, id] of Object.entries(aiFields)) if ($(id)) $(id).value = c[name];
   clearAiTest();
@@ -2324,7 +2352,7 @@ function populateAiCfgUi() {
 
 async function runNutritionAi(systemPrompt, userPrompt, options = {}) {
   const epoch = scopeEpoch;
-  if (vaultCtl.isLocked()) throw new Error("מפתחות ה-AI מוצפנים. לשחזור במכשיר הזה, פתח את הגדרות ה-AI.");
+  if (aiVaultStatus.loading) throw new Error("המפתחות בדפדפן עדיין נטענים. נסה שוב בעוד רגע.");
   const result = await requestNutritionAi(getAiCfg(), systemPrompt, userPrompt, { ...options, stillCurrent: () => epoch === scopeEpoch });
   if (result.notes.length && epoch === scopeEpoch) showToast(`⚠️ נעשה שימוש בספק חלופי: ${result.engine}. ${result.notes.join(" ")}`, true);
   return result;
@@ -4639,7 +4667,7 @@ function parkCurrentScope() {
   $("globalSearchInput").value = "";
   runGlobalSearch("");
   for (const form of document.querySelectorAll("main form")) form.reset();
-  for (const id of ["aiFoodInput", "aiPlanFocusInput", "vaultPass1", "vaultPass2", "vaultUnlockPass", "aiKeyGemini", "aiKeyGroq", "aiKeyOpenRouter"]) {
+  for (const id of ["aiFoodInput", "aiPlanFocusInput", "vaultUnlockPass", "aiKeyGemini", "aiKeyGroq", "aiKeyOpenRouter"]) {
     if ($(id)) $(id).value = "";
   }
   for (const id of ["aiFoodStatus", "aiPlanStatus", "aiDayAdviceBox"]) if ($(id)) $(id).textContent = "";
@@ -4780,107 +4808,85 @@ async function importLegacyPublicDraft() {
 }
 
 // =========================================================================
-// Private Encrypted Cloud Vault — חיווט בקר הכספת (private-vault.js) ל-UI
-// מפתחות AI מסונכרנים לענן רק מוצפנים (AES-GCM + PBKDF2) ורק אחרי הסכמה
-// מפורשת שמזכירה את החשבון. הסיסמה ומפתחות פעילים נמחקים בהתנתקות.
-// =========================================================================
+// AI key storage is local to this browser. The old encrypted vault is read-only.
 const vaultCtl = PrivateVault.createVaultController({
   storage: localStorage,
   callbacks: {
-    onStatus: ({ status }) => updateVaultStatusUi(status),
+    onStatus: (status) => {
+      aiVaultStatus = status;
+      updateVaultButtonsVisibility();
+      if ($("cloudModal")?.classList.contains("open")) updateAiFormStatus();
+    },
     onKeysApplied: () => {
       if ($("cloudModal")?.classList.contains("open") && !aiFormDirty) populateAiCfgUi();
-      updateVaultButtonsVisibility();
     }
   }
 });
 vaultCtl.initGuest();
 
-function updateVaultStatusUi(status = "guest") {
-  const el = $("aiVaultStatus");
-  if (!el) return;
-  const map = {
-    "guest": ["💾 מצב כספת: מקומי בלבד (אורח) — התחבר עם Google כדי לסנכרן מפתחות לחשבון שלך.", "var(--text-muted)"],
-    "local-only": ["💾 אחסון במכשיר זה. ניתן לבחור גיבוי מוצפן לענן בהגדרות.", "var(--text-muted)"],
-    "syncing": ["☁️ מסנכרן מפתחות מוצפנים לכספת הפרטית שלך...", "var(--text-muted)"],
-    "synced": ["☁️ גיבוי מפתחות מוצפן פעיל.", "var(--accent)"],
-    "locked": ["🔒 קיים גיבוי מוצפן. פתיחתו במכשיר זה דורשת שחזור ידני.", "var(--danger)"],
-    "error": ["⚠️ גיבוי המפתחות לענן לא אומת. בדוק חיבור והרשאות, ונסה לשמור שוב.", "var(--danger)"]
-  };
-  const [txt, color] = map[status] || map["guest"];
-  el.textContent = txt;
-  el.style.color = color;
-  updateVaultButtonsVisibility();
-  if ($("cloudModal")?.classList.contains("open")) updateAiFormStatus();
-}
-
 function updateVaultButtonsVisibility() {
-  const enableBtn = $("aiEnableSyncBtn");
-  const disableBtn = $("aiDisableSyncBtn");
-  if (!enableBtn || !disableBtn) return;
-  const signedIn = vaultCtl.isSignedIn();
-  const mode = vaultCtl.getSyncMode();
-  const locked = vaultCtl.isLocked();
-  enableBtn.hidden = !(signedIn && mode !== "enc" && !locked);
-  disableBtn.hidden = !(signedIn && mode === "enc" && !locked);
-  $("aiRestoreVaultBtn").hidden = !(signedIn && locked);
-  $("aiSaveCfgBtn").hidden = locked || (signedIn && mode === "");
-  $("aiSaveLocalCfgBtn").hidden = !(signedIn && mode === "" && !locked);
-  for (const [name, id] of Object.entries(aiFields)) if (name !== "provider" && $(id)) $(id).disabled = locked;
+  if (!$("aiRestoreVaultBtn")) return;
+  const { hasBackup, cloudUnavailable, readFailed, loading, saving } = aiVaultStatus;
+  const busy = Boolean(loading || saving);
+  for (const id of Object.values(aiFields)) $(id).disabled = busy;
+  $("aiSaveCfgBtn").disabled = busy;
+  $("aiRevealKeysBtn").disabled = busy;
+  $("aiTestCfgBtn").disabled = busy || $("aiTestCfgBtn").dataset.testing === "true";
+  $("aiRestoreVaultBtn").hidden = !hasBackup;
+  $("aiRestoreVaultBtn").disabled = busy;
+  $("aiVaultStatus").hidden = !readFailed;
+  $("aiVaultStatus").textContent = readFailed ? "לא ניתן היה לקרוא את אחסון המפתחות בדפדפן. אפשר לנסות להזין ולשמור שוב." : "";
+  const legacy = $("aiLegacyRecovery");
+  legacy.hidden = !(hasBackup || cloudUnavailable);
+  if (legacy.hidden) legacy.open = false;
+  $("aiLegacyRecoveryStatus").textContent = hasBackup
+    ? "אפשר לטעון מפתחות מגיבוי ישן עם הסיסמה שנבחרה כשנוצר. הפעולה לא נדרשת לשימוש רגיל ולא משנה את הגיבוי."
+    : "לא הצלחנו לבדוק אם קיים גיבוי קודם. בדוק את החיבור ופתח מחדש את האתר כדי לנסות שוב.";
 }
 
-function openVaultConsentModal({ email = "", hasLocalKeys = false } = {}) {
-  if ($("vaultConsentEmail")) $("vaultConsentEmail").textContent = email;
-  if ($("vaultConsentLocalNote")) $("vaultConsentLocalNote").hidden = !hasLocalKeys;
-  if ($("vaultConsentErr")) $("vaultConsentErr").textContent = "";
-  if ($("vaultPass1")) $("vaultPass1").value = "";
-  if ($("vaultPass2")) $("vaultPass2").value = "";
-  openModal("vaultConsentModal");
+function resetVaultUnlock() {
+  ++vaultUnlockRevision;
+  $("vaultUnlockPass").value = "";
+  $("vaultUnlockBtn").disabled = false;
+  $("vaultUnlockErr").textContent = "";
 }
 
-function openVaultUnlockModal(email = "") {
-  if ($("vaultUnlockEmail")) $("vaultUnlockEmail").textContent = email;
-  if ($("vaultUnlockErr")) $("vaultUnlockErr").textContent = "";
-  if ($("vaultUnlockPass")) $("vaultUnlockPass").value = "";
+function openVaultUnlockModal() {
+  if (!vaultCtl.hasRecoverySource()) return;
+  resetVaultUnlock();
+  setAiKeysVisible(false);
+  $("vaultUnlockEmail").textContent = state.fb.user?.email || "";
   openModal("vaultUnlockModal");
 }
 
-async function submitVaultConsentSync() {
-  const p1 = $("vaultPass1")?.value || "";
-  const p2 = $("vaultPass2")?.value || "";
-  const errEl = $("vaultConsentErr");
-  if (p1.length < 8) { errEl.textContent = "סיסמת הכספת חייבת להיות לפחות 8 תווים"; return; }
-  if (p1 !== p2) { errEl.textContent = "הסיסמאות אינן זהות"; return; }
+async function submitVaultUnlock() {
+  const field = $("vaultUnlockPass");
+  const btn = $("vaultUnlockBtn");
+  const errEl = $("vaultUnlockErr");
+  if (btn.disabled) return;
+  const passphrase = field.value;
+  if (!passphrase) { errEl.textContent = "יש להזין את סיסמת הגיבוי הקודמת."; return; }
+  const revision = ++vaultUnlockRevision;
+  const epoch = scopeEpoch;
+  field.value = "";
+  btn.disabled = true;
   errEl.textContent = "";
   try {
-    const ok = await vaultCtl.enableSync({ passphrase: p1, includeGuestKeys: true, newKeys: aiFormDirty ? readAiForm() : null });
-    populateAiCfgUi();
-    closeModal("vaultConsentModal");
-    if (ok) showToast("🔐 סנכרון מוצפן הופעל — המפתחות שמורים בכספת הפרטית שלך ✓");
-    else showToast("⚠️ ההצפנה הוכנה אך ההעלאה נכשלה — היא תתבצע מחדש בשמירה הבאה", true);
-  } catch (err) {
-    errEl.textContent = err?.message || "שגיאה בהפעלת הסנכרון";
-  }
-}
-
-function submitVaultConsentLocal() {
-  vaultCtl.bindLocalOnly({ includeGuestKeys: true, newKeys: aiFormDirty ? readAiForm() : null });
-  populateAiCfgUi();
-  closeModal("vaultConsentModal");
-  showToast("💾 המפתחות קושרו לחשבון שלך ויישמרו בדפדפן בלבד");
-}
-
-async function submitVaultUnlock() {
-  const p = $("vaultUnlockPass")?.value || "";
-  const errEl = $("vaultUnlockErr");
-  if (!p) { errEl.textContent = "יש להזין סיסמת כספת"; return; }
-  try {
-    await vaultCtl.unlock(p);
+    const recovered = await vaultCtl.recoverKeys(passphrase);
+    if (epoch !== scopeEpoch || revision !== vaultUnlockRevision || !$("vaultUnlockModal").classList.contains("open")) return;
     closeModal("vaultUnlockModal");
-    populateAiCfgUi();
-    showToast("🔓 הכספת נפתחה — המפתחות שוחזרו ✓");
+    for (const [name, id] of Object.entries(aiFields)) $(id).value = name === "provider" && recovered[name] === "free" ? "auto" : recovered[name];
+    clearAiTest();
+    updateAiFormStatus();
+    setAiTest("המפתחות מהגיבוי נטענו לטופס. כדי להשתמש בהם, בחר שמירה במכשיר זה.", "ok");
+    $("aiLegacyRecovery").open = false;
+    $("aiSaveCfgBtn").focus();
   } catch (err) {
-    errEl.textContent = err?.code === "wrong-passphrase" ? "❌ סיסמה שגויה — נסה שוב" : (err?.message || "שגיאה בפתיחת הכספת");
+    if (epoch === scopeEpoch && revision === vaultUnlockRevision) {
+      errEl.textContent = err?.code === "wrong-passphrase" ? "לא ניתן לפענח את הגיבוי. בדוק את הסיסמה הקודמת." : "לא ניתן לשחזר את הגיבוי. נסה שוב.";
+    }
+  } finally {
+    if (epoch === scopeEpoch && revision === vaultUnlockRevision) btn.disabled = false;
   }
 }
 
@@ -6507,7 +6513,7 @@ function bindEvents() {
   applyTheme(savedTheme === "light");
   $("themeToggleBtn").onclick = () => {
     applyTheme(!document.body.classList.contains("light-mode"));
-    if (state.editScope.type === "personal" && confirmedPersonalScope) { saveData("", { immediate: false }); vaultCtl.noteUiPrefsChanged(); }
+    if (state.editScope.type === "personal" && confirmedPersonalScope) { saveData("", { immediate: false }); }
   };
 
   // Account & Admin Scope controls
@@ -6774,7 +6780,7 @@ function bindEvents() {
   $("aiAnalyzeDayBtn").onclick = analyzeDayWithAi;
   $("manualFoodAddBtn").onclick = () => openManualFoodEditor(null);
   $("aiPlanGenerateBtn").onclick = generateAiMealPlan;
-  $("openAiSettingsQuickBtn").onclick = () => { updateAuthAndScopeUi(); populateAiCfgUi(); openModal("cloudModal"); };
+  $("openAiSettingsQuickBtn").onclick = () => { updateAuthAndScopeUi(); openModal("cloudModal"); };
 
   $("aiFoodImgBtn").onclick = () => $("aiFoodImgInput").click();
   $("aiFoodImgClearBtn").onclick = clearPendingFoodImage;
@@ -6799,33 +6805,27 @@ function bindEvents() {
     $(id).addEventListener("input", () => { clearAiTest(); updateAiFormStatus(); });
     $(id).addEventListener("change", updateAiFormStatus);
   }
-  const saveAiSettings = async (local = false) => {
+  $("aiSaveCfgBtn").onclick = async () => {
+    if (vaultCtl.isBusy()) return;
     clearAiTest();
-    if (vaultCtl.isLocked()) return setAiTest("יש לשחזר את המפתחות לפני שמירה.", "error");
     const epoch = scopeEpoch;
-    const result = await vaultCtl.saveKeys(readAiForm());
-    if (epoch !== scopeEpoch) return;
-    if (result === "needs-unlock") return setAiTest("שמירה לענן דורשת שחזור ידני של הגיבוי הקיים.", "error");
-    if (result === "needs-consent" && !local) {
-      return setAiTest("טרם נשמר. בחר שמירה במכשיר זה או הפעל גיבוי מוצפן.");
-    }
-    if (result === "needs-consent") vaultCtl.bindLocalOnly({ newKeys: readAiForm() });
+    const saved = await vaultCtl.saveKeys(readAiForm());
+    if (epoch !== scopeEpoch || !$("cloudModal").classList.contains("open")) return;
+    if (!saved) return setAiTest("המפתחות לא נשמרו. בדוק שהדפדפן מאפשר אחסון באתר הזה ונסה שוב.", "error");
     populateAiCfgUi();
-    setAiTest(vaultCtl.getSyncMode() === "enc"
-      ? "המפתחות פעילים כאן. מצב הגיבוי לענן מופיע למטה."
-      : "המפתחות נשמרו במכשיר הזה.", "ok");
+    setAiTest(vaultCtl.hasActiveKeys() ? "המפתחות נשמרו בדפדפן הזה." : "אין מפתחות שמורים בדפדפן הזה.", "ok");
   };
-  $("aiSaveCfgBtn").onclick = () => saveAiSettings();
-  $("aiSaveLocalCfgBtn").onclick = () => saveAiSettings(true);
+  $("aiRevealKeysBtn").onclick = (event) => setAiKeysVisible(event.currentTarget.getAttribute("aria-pressed") !== "true");
   $("aiTestCfgBtn").onclick = async () => {
+    if (vaultCtl.isBusy()) return;
     const epoch = scopeEpoch;
     const revision = ++aiTestRevision;
     const btn = $("aiTestCfgBtn");
     const draft = readAiForm();
     const provider = testProvider(draft.provider);
-    if (vaultCtl.isLocked()) return setAiTest("המפתח מהגיבוי אינו פעיל. בחר שחזור מפתחות כדי לבדוק אותו.", "error");
     if (!draft[provider]) return setAiTest(`לא נבדק ${providerLabel(provider)}: אין מפתח בשדה.`, "error");
     const draftKey = draft[provider] !== getAiCfg()[provider];
+    btn.dataset.testing = "true";
     btn.disabled = true;
     setAiTest(`בודק את ${providerLabel(provider)} בלבד…`);
     try {
@@ -6837,21 +6837,14 @@ function bindEvents() {
     } catch (err) {
       if (epoch === scopeEpoch && revision === aiTestRevision) setAiTest(`⚠️ ${err.message} לא הופעל ספק חלופי.`, "error");
     } finally {
-      if (epoch === scopeEpoch && revision === aiTestRevision) btn.disabled = false;
+      if (epoch === scopeEpoch && revision === aiTestRevision) {
+        delete btn.dataset.testing;
+        updateVaultButtonsVisibility();
+      }
     }
   };
 
-  // 🔐 כספת מוצפנת — הסכמה, ביטול נעילה, הפעלה/כיבוי סנכרון
-  $("aiEnableSyncBtn").onclick = () => openVaultConsentModal({ email: state.fb.user?.email || "", hasLocalKeys: vaultCtl.hasActiveKeys() || Object.values(readAiForm()).slice(1).some(Boolean) });
-  $("aiRestoreVaultBtn").onclick = () => openVaultUnlockModal(state.fb.user?.email || "");
-  $("aiDisableSyncBtn").onclick = async () => {
-    if (!confirm("לכבות את סנכרון הענן ולמחוק את הכספת המוצפנת מהענן? המפתחות יישארו בדפדפן זה בלבד.")) return;
-    try { await vaultCtl.disableSync({ deleteRemote: true }); showToast("🗑️ הסנכרון כובה והכספת נמחקה מהענן"); }
-    catch (err) { showToast("⚠️ " + (err?.message || "שגיאה בכיבוי הסנכרון"), true); }
-  };
-  $("vaultConsentSyncBtn").onclick = submitVaultConsentSync;
-  $("vaultConsentLocalBtn").onclick = submitVaultConsentLocal;
-  $("vaultConsentLaterBtn").onclick = () => { vaultCtl.dismissConsent(); closeModal("vaultConsentModal"); };
+  $("aiRestoreVaultBtn").onclick = openVaultUnlockModal;
   $("vaultUnlockBtn").onclick = submitVaultUnlock;
   $("vaultUnlockLaterBtn").onclick = () => closeModal("vaultUnlockModal");
   $("vaultUnlockPass")?.addEventListener("keydown", (e) => { if (e.key === "Enter") submitVaultUnlock(); });
@@ -6891,7 +6884,7 @@ function bindEvents() {
   // Modals (desktop + mobile triggers)
   const openAudit = () => { renderAuditModal(); openModal("auditModal"); };
   const openTrash = () => { renderTrashModal(); openModal("trashModal"); };
-  const openCloud = () => { updateAuthAndScopeUi(); populateAiCfgUi(); openModal("cloudModal"); };
+  const openCloud = () => { updateAuthAndScopeUi(); openModal("cloudModal"); };
   $("openAuditBtn").onclick = openAudit;
   $("mOpenAuditBtn").onclick = openAudit;
   $("openTrashBtn").onclick = openTrash;
@@ -7097,7 +7090,7 @@ function bindEvents() {
     saveData("↩️ אופס לברירת המחדל"); renderAll(); closeModal("cloudModal");
   });
 
-  $("cloudSyncNowBtn").onclick = async () => { await flushCloudSaveNow(true); await vaultCtl.flush(); };
+  $("cloudSyncNowBtn").onclick = () => flushCloudSaveNow(true);
   $("cloudReloadBtn").onclick = reloadFromCloud;
   $("reloadPublishedBtn").onclick = reloadFromCloud;
   $("editDockPublishBtn").onclick = publishPublicTemplate;
@@ -7106,7 +7099,6 @@ function bindEvents() {
       if (state.editScope.type === "personal" && isLocalDirty() && !await flushCloudSaveNow(false)) {
         if (!confirm("טרם נשמר גיבוי בענן. להתנתק בכל זאת? העותק המקומי נשאר בחשבון זה בדפדפן.")) return;
       }
-      await vaultCtl.flush();
       await state.fb.mod.authMod.signOut(state.fb.auth);
       showToast("התנתקת מהחשבון");
     }
@@ -7140,14 +7132,14 @@ function bindEvents() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
       persistScrollNow(true);
+      setAiKeysVisible(false);
       if (state.editScope.type === "personal" && isLocalDirty()) pushToCloudNow(false);
-      vaultCtl.flush();
     }
   });
   window.addEventListener("pagehide", () => {
+    setAiKeysVisible(false);
     persistScrollNow(true);
     if (state.editScope.type === "personal" && isLocalDirty()) pushToCloudNow(false);
-    vaultCtl.flush();
   });
   window.addEventListener("beforeunload", (e) => {
     if (state.cloudSyncStatus === "saving" || state.cloudSyncStatus === "dirty" || studioHasUnsaved || state.publicPublishPending) {

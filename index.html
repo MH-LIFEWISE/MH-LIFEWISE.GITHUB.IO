@@ -732,7 +732,7 @@
         <div class="card private-account-only" style="margin-bottom:14px;">
           <h4 style="margin:0 0 6px;">הגדרות מנוע AI (לקלוריות, צילום אוכל ותפריטים)</h4>
           <p style="margin:0 0 10px;font-size:0.83rem;color:var(--text-muted);">
-            Gemini מנתח טקסט ותמונות אוכל. בדיקת חיבור בודקת את הספק שנבחר (באוטומטי: Gemini), בלי לשמור ובלי לעבור לספק אחר. בשימוש רגיל, טקסט עשוי לעבור לספק חלופי שהגדרת. תמונות נשלחות רק ל-Gemini. מצב הגיבוי מופיע למטה.
+            Gemini מנתח טקסט ותמונות אוכל. בדיקת חיבור בודקת את הספק שנבחר (באוטומטי: Gemini), בלי לשמור ובלי לעבור לספק אחר. בשימוש רגיל, טקסט עשוי לעבור לספק חלופי שהגדרת. תמונות נשלחות רק ל-Gemini.
           </p>
           <div class="form-group">
             <label for="aiProviderSelect">מנוע AI מועדף (עם גיבוי אוטומטי)</label>
@@ -745,30 +745,36 @@
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label for="aiKeyGemini">Gemini API Key (<a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>)</label>
+              <label for="aiKeyGemini">Gemini API Key (<a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>) <span id="aiKeyGeminiStatus" class="ai-key-status" data-state="empty"></span></label>
               <input type="password" id="aiKeyGemini" class="input-field" dir="ltr" placeholder="Google AI Studio API key" autocomplete="off" autocapitalize="off" spellcheck="false">
             </div>
             <div class="form-group">
-              <label for="aiKeyGroq">Groq API Key (<a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>)</label>
+              <label for="aiKeyGroq">Groq API Key (<a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>) <span id="aiKeyGroqStatus" class="ai-key-status" data-state="empty"></span></label>
               <input type="password" id="aiKeyGroq" class="input-field" dir="ltr" placeholder="gsk_..." autocomplete="off" autocapitalize="off" spellcheck="false">
             </div>
           </div>
           <div class="form-group">
-            <label for="aiKeyOpenRouter">OpenRouter API Key (<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>)</label>
+            <label for="aiKeyOpenRouter">OpenRouter API Key (<a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">קבל חינם ↗</a>) <span id="aiKeyOpenRouterStatus" class="ai-key-status" data-state="empty"></span></label>
             <input type="password" id="aiKeyOpenRouter" class="input-field" dir="ltr" placeholder="sk-or-..." autocomplete="off" autocapitalize="off" spellcheck="false">
           </div>
+          <p style="margin:0 0 8px;font-size:0.83rem;color:var(--text-muted);">
+            המפתחות נשמרים בדפדפן הזה בלבד. בחשבון שמחובר עם Google הם זמינים בחזרה לאותו חשבון, בלי סיסמה נוספת.
+          </p>
           <p id="aiFormStatus" class="ai-form-status"></p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <button type="button" id="aiSaveCfgBtn" class="btn btn-sm btn-primary">שמור מפתחות AI</button>
-            <button type="button" id="aiSaveLocalCfgBtn" class="btn btn-sm btn-primary" hidden>שמור במכשיר זה</button>
+            <button type="button" id="aiSaveCfgBtn" class="btn btn-sm btn-primary">שמור במכשיר זה</button>
             <button type="button" id="aiTestCfgBtn" class="btn btn-sm btn-soft">בדוק חיבור AI</button>
-            <button type="button" id="aiEnableSyncBtn" class="btn btn-sm btn-primary" hidden>הפעל סנכרון מוצפן לענן</button>
-            <button type="button" id="aiDisableSyncBtn" class="btn btn-sm btn-danger" hidden>כבה סנכרון ומחק מהענן</button>
-            <button type="button" id="aiRestoreVaultBtn" class="btn btn-sm btn-soft" hidden>שחזור מפתחות מהענן</button>
+            <button type="button" id="aiRevealKeysBtn" class="btn btn-sm btn-soft" aria-pressed="false" aria-controls="aiKeyGemini aiKeyGroq aiKeyOpenRouter">הצג מפתחות</button>
           </div>
           <p id="aiTestResult" class="ai-test-result" role="status" aria-live="polite" hidden></p>
-          <div id="aiVaultStatus" style="margin-top:8px;font-size:0.83rem;font-weight:700;color:var(--text-muted);">מצב כספת: מקומי בלבד — התחבר עם Google כדי לסנכרן מפתחות לחשבון שלך.</div>
+          <div id="aiVaultStatus" style="margin-top:8px;font-size:0.83rem;font-weight:700;color:var(--text-muted);"></div>
         </div>
+
+        <details id="aiLegacyRecovery" class="card private-account-only" style="margin-bottom:14px;" hidden>
+          <summary style="cursor:pointer;font-weight:700;">שחזור מגיבוי קודם (לא חובה)</summary>
+          <p id="aiLegacyRecoveryStatus" style="margin:8px 0;font-size:0.83rem;color:var(--text-muted);"></p>
+          <button type="button" id="aiRestoreVaultBtn" class="btn btn-sm btn-soft" hidden>פתח שחזור מגיבוי מוצפן</button>
+        </details>
 
 
       </div>
@@ -778,63 +784,28 @@
     </div>
   </div>
 
-  <!-- 🔐 הסכמה מפורשת: קישור מפתחות AI לחשבון + הפעלת סנכרון מוצפן -->
-  <div id="vaultConsentModal" class="modal-backdrop" role="dialog" aria-modal="true">
-    <div class="modal-box">
-      <div class="modal-header">
-        <h3>🔐 סנכרון מוצפן של מפתחות AI</h3>
-        <button type="button" class="modal-close" data-close-modal="vaultConsentModal">✕</button>
-      </div>
-      <div class="modal-body">
-        <p style="margin:0 0 10px;font-size:0.9rem;">
-          לקשר את מפתחות ה-AI לחשבון <strong id="vaultConsentEmail"></strong>?
-        </p>
-        <p id="vaultConsentLocalNote" style="margin:0 0 10px;font-size:0.85rem;color:var(--text-muted);">
-          נמצאו מפתחות שמורים בדפדפן זה. ערכיהם לא מוצגים כאן ולא יועלו לענן בלי שתבחר זאת במפורש.
-        </p>
-        <p style="margin:0 0 10px;font-size:0.85rem;color:var(--text-muted);">
-          הגיבוי מוצפן בדפדפן לפני ההעלאה. בחר סיסמה נפרדת שתשמש לשחזור הגיבוי. כניסה עם Google בלבד אינה מפענחת אותו.
-        </p>
-        <div class="form-group">
-          <label for="vaultPass1">סיסמת כספת (לפחות 8 תווים)</label>
-          <input type="password" id="vaultPass1" class="input-field" dir="ltr" autocomplete="new-password" placeholder="••••••••">
-        </div>
-        <div class="form-group">
-          <label for="vaultPass2">אימות סיסמת כספת</label>
-          <input type="password" id="vaultPass2" class="input-field" dir="ltr" autocomplete="new-password" placeholder="••••••••">
-        </div>
-        <div id="vaultConsentErr" style="min-height:1.2em;font-size:0.85rem;font-weight:700;color:var(--danger);"></div>
-      </div>
-      <div class="modal-footer" style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" id="vaultConsentSyncBtn" class="btn btn-sm btn-primary">🔐 הפעל סנכרון מוצפן</button>
-        <button type="button" id="vaultConsentLocalBtn" class="btn btn-sm btn-soft">💾 קשר מקומית בלבד (ללא ענן)</button>
-        <button type="button" id="vaultConsentLaterBtn" class="btn btn-sm">לא עכשיו</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 🔓 ביטול נעילת כספת -->
+  <!-- Optional read-only restore from the older encrypted backup -->
   <div id="vaultUnlockModal" class="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal-box">
       <div class="modal-header">
-        <h3>🔓 הכספת שלך נעולה</h3>
+        <h3>שחזור מגיבוי מוצפן קודם</h3>
         <button type="button" class="modal-close" data-close-modal="vaultUnlockModal">✕</button>
       </div>
       <div class="modal-body">
         <p style="margin:0 0 10px;font-size:0.9rem;">
-          מפתחות ה-AI של החשבון <strong id="vaultUnlockEmail"></strong> מוצפנים. הזן את סיסמת הכספת כדי לשחזר אותם במכשיר זה.
+          כדי לטעון לטופס את המפתחות מהגיבוי של <strong id="vaultUnlockEmail"></strong>, הזן את סיסמת הגיבוי הקודמת.
         </p>
         <div class="form-group">
-          <label for="vaultUnlockPass">סיסמת כספת</label>
+          <label for="vaultUnlockPass">סיסמת הגיבוי הקודמת</label>
           <input type="password" id="vaultUnlockPass" class="input-field" dir="ltr" autocomplete="current-password" placeholder="••••••••">
         </div>
         <div id="vaultUnlockErr" style="min-height:1.2em;font-size:0.85rem;font-weight:700;color:var(--danger);"></div>
         <p style="margin:0;font-size:0.8rem;color:var(--text-muted);">
-          כניסה עם Google לא מחליפה את סיסמת השחזור. סגירת החלון לא מוחקת את הגיבוי.
+          הטעינה תחליף רק את מה שמוצג בטופס, ולא את המפתחות השמורים או את הגיבוי. בלי הסיסמה הישנה, אפשר לסגור ולהזין מפתחות במכשיר הזה.
         </p>
       </div>
       <div class="modal-footer" style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" id="vaultUnlockBtn" class="btn btn-sm btn-primary">🔓 פתח כספת</button>
+        <button type="button" id="vaultUnlockBtn" class="btn btn-sm btn-primary">טען מפתחות לטופס</button>
         <button type="button" id="vaultUnlockLaterBtn" class="btn btn-sm">לא עכשיו</button>
       </div>
     </div>
