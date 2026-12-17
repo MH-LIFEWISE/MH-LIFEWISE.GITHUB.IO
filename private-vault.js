@@ -1,5 +1,8 @@
-// Device-only AI keys and read-only recovery of the existing password-encrypted backup.
+// Account-cloud AI keys with device cache, plus read-only recovery of the
+// existing password-encrypted backup. While signed in, keys live in the
+// account's private Firestore document and sync to every signed-in device.
 export const VAULT_DOC_ID = "vault";
+export const CLOUD_KEYS_DOC_ID = "aiKeysV1";
 export const ENC_VERSION = 1;
 export const PBKDF2_ITERATIONS = 310000;
 
@@ -165,100 +168,156 @@ async function writeDeviceKeys(slot, keys, stillCurrent) {
   } finally { db.close(); }
 }
 
-// Keys used by AI come only from this verified account's device slot, or from
-// the separate guest slot. The legacy vault may only supply an explicit import
-// preview: it cannot lock, replace or sync these keys in the background.
-export function createVaultController({ storage, nowIso = () => new Date().toISOString(), callbacks = {} } = {}) {
-  let fsMod, db, uid, unsub, remote, localBackup, keys, loading, saving;
-  let cloudUnavailable = false, readFailed = false, generation = 0;
+// Use only server-confirmed state for cloud writes. A device key from 5.2 is
+// a preview for explicit first save, never an automatic upload.
+export function createVaultController({ storage, nowIso = () => new Date().toISOString(), callbacks = {}, waitMs = 8000 } = {}) {
+  let mod, db, uid, unsub, legacyUnsub, loadTimer, remoteBackup, localBackup;
+  let keys = emptyKeys(), serverBase, cloud = "guest", generation = 0, deviceDone, loading, saving;
+  let readFailed, legacyFailed, observedDocument, cacheQueue = Promise.resolve();
   const readStore = (k) => { try { return JSON.parse(storage.getItem(k)); } catch { return null; } };
-  const source = () => remote || localBackup;
-  const notify = () => callbacks.onStatus?.({ hasBackup: Boolean(source()), cloudUnavailable, readFailed, loading, saving });
-  const apply = (value) => {
-    keys = sanitizeKeys(value);
-    callbacks.onKeysApplied?.();
-  };
+  const source = () => remoteBackup || localBackup;
+  const notify = () => callbacks.onStatus?.({ hasBackup: Boolean(source()), legacyFailed, readFailed, loading, saving, cloud });
+  const apply = (value) => { keys = sanitizeKeys(value); callbacks.onKeysApplied?.(); };
+  const fromDoc = (snap) => snap.exists() ? sanitizeKeys(snap.data()) : null;
+  const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+  const ref = (id) => mod.doc(db, "lifeOsUsers", uid, "private", id);
+  const cloudSlot = (id) => JSON.stringify(["synced-account", id]);
+  function settle() { loading = !deviceDone || cloud === "checking"; notify(); }
 
   async function activate(nextUid) {
     const epoch = ++generation;
-    unsub?.();
-    unsub = null;
+    const current = () => epoch === generation;
+    clearTimeout(loadTimer);
+    unsub?.(); legacyUnsub?.(); unsub = legacyUnsub = null;
     uid = nextUid;
-    remote = null;
+    serverBase = undefined;
+    deviceDone = saving = readFailed = legacyFailed = observedDocument = false;
+    cacheQueue = Promise.resolve();
     loading = true;
-    saving = cloudUnavailable = readFailed = false;
+    cloud = uid ? (mod && db ? "checking" : "offline") : "guest";
+    remoteBackup = null;
     const old = readStore(uid ? scopedAiKey(uid) : GUEST_AI_KEY);
     localBackup = uid && old?.kind === "enc" && old.enc?.data ? old : null;
-    apply(null);
-    notify();
-    if (uid && fsMod && db) {
+    const localSlot = deviceSlot(uid);
+    const syncedSlot = uid ? cloudSlot(uid) : null;
+    apply(null); notify();
+    if (cloud === "checking") {
+      loadTimer = setTimeout(() => { if (current() && cloud === "checking") { cloud = "offline"; settle(); } }, waitMs);
       try {
-        unsub = fsMod.onSnapshot(fsMod.doc(db, "lifeOsUsers", uid, "private", VAULT_DOC_ID), (snap) => {
-          if (epoch !== generation || snap.metadata?.hasPendingWrites) return;
-          remote = snap.exists() ? normalizeRemoteVault(snap.data()) : null;
-          cloudUnavailable = false;
-          notify();
-        }, () => {
-          if (epoch !== generation) return;
-          cloudUnavailable = true;
-          notify();
+        unsub = mod.onSnapshot(ref(CLOUD_KEYS_DOC_ID), { includeMetadataChanges: true }, (snap) => {
+          if (!current() || snap.metadata.hasPendingWrites) return;
+          if (snap.metadata.fromCache) {
+            if (cloud !== "checking") { cloud = "offline"; settle(); }
+            return;
+          }
+          clearTimeout(loadTimer);
+          const previous = serverBase;
+          serverBase = fromDoc(snap);
+          cloud = serverBase ? "synced" : "empty";
+          if (serverBase) observedDocument = true;
+          if (serverBase || observedDocument) {
+            const value = serverBase || emptyKeys();
+            if (!same(value, keys)) apply(value);
+            if (!same(previous, serverBase)) {
+              cacheQueue = cacheQueue.catch(() => {}).then(() => writeDeviceKeys(syncedSlot, value, current));
+              cacheQueue.catch(() => {});
+            }
+          }
+          settle();
+        }, (err) => {
+          if (!current()) return;
+          clearTimeout(loadTimer);
+          cloud = err?.code === "permission-denied" ? "denied" : "offline";
+          settle();
         });
-      } catch {
-        cloudUnavailable = true;
-        notify();
-      }
+      } catch { clearTimeout(loadTimer); cloud = "offline"; }
+      try {
+        legacyUnsub = mod.onSnapshot(ref(VAULT_DOC_ID), (snap) => {
+          if (!current() || snap.metadata.hasPendingWrites || snap.metadata.fromCache) return;
+          remoteBackup = snap.exists() ? normalizeRemoteVault(snap.data()) : null;
+          notify();
+        }, () => { if (current()) { legacyFailed = true; notify(); } });
+      } catch { legacyFailed = true; }
     }
+    let timer;
     try {
-      const fromDevice = await readDeviceKeys(deviceSlot(uid));
-      if (epoch !== generation) return;
       const oldPlain = old?.kind === "plain" ? old : !uid ? readStore(LEGACY_AI_KEY) : null;
-      apply(fromDevice ?? oldPlain);
-    } catch {
-      if (epoch === generation) {
-        readFailed = true;
-        // The old format remains the only source of keys when the device store is unavailable.
-        if (old?.kind === "plain") apply(old);
+      const work = (async () => {
+        // Preserve 5.2's local record. Prefer a 5.3 synced cache only until the
+        // server says the account document is absent.
+        const original = await readDeviceKeys(localSlot).catch(() => { if (current()) readFailed = true; return null; });
+        const cached = syncedSlot ? await readDeviceKeys(syncedSlot).catch(() => null) : null;
+        return { original: original ?? oldPlain, cached };
+      })();
+      const device = await Promise.race([work, new Promise((_, reject) => { timer = setTimeout(reject, waitMs); })]);
+      if (current() && !observedDocument) {
+        // A prior cloud cache must not resurrect deleted keys. If the server
+        // confirms deletion, leave those cached keys inactive.
+        const value = serverBase === null && device.cached ? emptyKeys() : (device.cached ?? device.original);
+        apply(value);
+        if (serverBase === null && device.cached) {
+          cacheQueue = cacheQueue.catch(() => {}).then(() => writeDeviceKeys(syncedSlot, emptyKeys(), current));
+          cacheQueue.catch(() => {});
+        }
       }
-    } finally {
-      if (epoch === generation) { loading = false; notify(); }
-    }
+    } catch { if (current()) readFailed = true; }
+    finally { clearTimeout(timer); if (current()) { deviceDone = true; settle(); } }
   }
 
   return {
     getActiveKeys: () => ({ ...keys }),
+    getCloudVersion: () => serverBase === undefined ? undefined : (serverBase?.updatedAt ?? null),
     hasActiveKeys: () => hasKeys(keys),
     hasRecoverySource: () => Boolean(source()),
     isBusy: () => loading || saving,
     initGuest() { return activate(null); },
-    attachCloud(mod, firestore) { fsMod = mod; db = firestore; },
+    attachCloud(module, firestore) { mod = module; db = firestore; },
     handleSignIn(user) { return activate(user.uid); },
     handleSignOut() { return activate(null); },
 
-    async saveKeys(newKeys) {
-      if (loading || saving) return false;
+    async saveKeys(newKeys, expectedVersion) {
+      if (loading || saving) return { saved: false, reason: "busy" };
       const epoch = generation;
-      const signedUid = uid;
-      const next = sanitizeKeys({ ...newKeys, updatedAt: nowIso() });
-      saving = true;
-      notify();
+      const current = () => epoch === generation;
+      const stamp = `${nowIso()}/${crypto.randomUUID()}`;
+      const next = sanitizeKeys({ ...newKeys, updatedAt: stamp });
+      saving = true; notify();
+      let timer;
       try {
-        const ok = await writeDeviceKeys(deviceSlot(uid), next, () => epoch === generation);
-        if (!ok || epoch !== generation) return false;
-        // Never remove an encrypted legacy record. Any old plaintext for this
-        // slot is redundant only after the new transaction has committed.
-        try {
-          const oldKey = signedUid ? scopedAiKey(signedUid) : GUEST_AI_KEY;
-          if (readStore(oldKey)?.kind === "plain") storage.removeItem(oldKey);
-          if (!signedUid) storage.removeItem(LEGACY_AI_KEY);
-        } catch { /* current encrypted record still takes precedence */ }
-        readFailed = false;
-        apply(next);
-        return true;
-      } catch {
-        return false;
-      } finally {
-        if (epoch === generation) { saving = false; notify(); }
-      }
+        if (!uid) {
+          const ok = await writeDeviceKeys(deviceSlot(null), next, current);
+          if (!ok || !current()) return { saved: false };
+          try {
+            if (readStore(GUEST_AI_KEY)?.kind === "plain") storage.removeItem(GUEST_AI_KEY);
+            storage.removeItem(LEGACY_AI_KEY);
+          } catch { /* device slot remains authoritative */ }
+          readFailed = false; apply(next);
+          return { saved: true, cloud: false };
+        }
+        if (cloud !== "synced" && cloud !== "empty") return { saved: false, reason: cloud };
+        const base = serverBase;
+        if (expectedVersion !== (base?.updatedAt ?? null)) return { saved: false, reason: "conflict" };
+        const target = ref(CLOUD_KEYS_DOC_ID);
+        const deadline = Date.now() + waitMs;
+        let expired = false;
+        const update = mod.runTransaction(db, async (tx) => {
+          if (!current() || expired || Date.now() >= deadline) throw new Error("stale");
+          const snap = await tx.get(target);
+          if (!same(fromDoc(snap), base)) throw new Error("conflict");
+          if (!current() || expired || Date.now() >= deadline) throw new Error("stale");
+          tx.set(target, next);
+        }, { maxAttempts: 3 });
+        const result = await Promise.race([update.then(() => "confirmed"), new Promise((resolve) => {
+          timer = setTimeout(() => { expired = true; resolve("unknown"); }, waitMs);
+        })]);
+        if (!current()) return { saved: false };
+        if (result === "unknown") return { saved: false, reason: "unknown" };
+        // Let the server snapshot update the active keys and encrypted cache.
+        return { saved: true, cloud: true };
+      } catch (err) {
+        const reason = err?.message === "conflict" ? "conflict" : err?.code === "permission-denied" ? "denied" : "offline";
+        return { saved: false, reason };
+      } finally { clearTimeout(timer); if (current()) { saving = false; notify(); } }
     },
 
     async recoverKeys(passphrase) {

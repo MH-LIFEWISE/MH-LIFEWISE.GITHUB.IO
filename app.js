@@ -2280,6 +2280,7 @@ function openExerciseEditor(wk, existing = null) {
 const aiFields = { provider: "aiProviderSelect", gemini: "aiKeyGemini", groq: "aiKeyGroq", openrouter: "aiKeyOpenRouter" };
 let aiTestRevision = 0;
 let aiFormDirty = false;
+let aiFormVersion;
 let vaultUnlockRevision = 0;
 let aiVaultStatus = {};
 
@@ -2314,14 +2315,18 @@ function updateAiFormStatus() {
   if (!el) return;
   const c = getAiCfg(), draft = readAiForm();
   aiFormDirty = Object.keys(aiFields).some((name) => draft[name] !== c[name]);
+  if (!aiFormDirty) aiFormVersion = vaultCtl.getCloudVersion();
+  const conflict = aiFormDirty && aiFormVersion !== vaultCtl.getCloudVersion();
+  $("aiReloadKeysBtn").hidden = !conflict;
   for (const name of ["gemini", "groq", "openrouter"]) {
     const badge = $(aiFields[name] + "Status");
     const changed = c[name] !== draft[name];
     badge.textContent = aiVaultStatus.loading ? "טוען…" : changed ? "שינוי לא שמור" : c[name] ? "מפתח שמור" : "אין מפתח";
     badge.dataset.state = changed ? "draft" : c[name] ? "saved" : "empty";
   }
-  el.textContent = aiVaultStatus.loading ? "טוען מפתחות שנשמרו בדפדפן הזה…"
-    : aiVaultStatus.saving ? "שומר מפתחות בדפדפן הזה…"
+  el.textContent = aiVaultStatus.loading ? "טוען מפתחות…"
+    : aiVaultStatus.saving ? "שומר מפתחות…"
+    : conflict ? "המפתחות בענן השתנו. טען מחדש את הערכים לפני שמירה."
     : aiFormDirty ? "יש שינויים שלא נשמרו. אפשר לבדוק חיבור לפני השמירה."
     : "";
 }
@@ -2344,6 +2349,7 @@ function resetAiForm() {
 function populateAiCfgUi() {
   setAiKeysVisible(false);
   const c = getAiCfg();
+  aiFormVersion = vaultCtl.getCloudVersion();
   for (const [name, id] of Object.entries(aiFields)) if ($(id)) $(id).value = c[name];
   clearAiTest();
   updateAiFormStatus();
@@ -2352,7 +2358,7 @@ function populateAiCfgUi() {
 
 async function runNutritionAi(systemPrompt, userPrompt, options = {}) {
   const epoch = scopeEpoch;
-  if (aiVaultStatus.loading) throw new Error("המפתחות בדפדפן עדיין נטענים. נסה שוב בעוד רגע.");
+  if (aiVaultStatus.loading) throw new Error("המפתחות עדיין נטענים. נסה שוב בעוד רגע.");
   const result = await requestNutritionAi(getAiCfg(), systemPrompt, userPrompt, { ...options, stillCurrent: () => epoch === scopeEpoch });
   if (result.notes.length && epoch === scopeEpoch) showToast(`⚠️ נעשה שימוש בספק חלופי: ${result.engine}. ${result.notes.join(" ")}`, true);
   return result;
@@ -4579,7 +4585,7 @@ async function initFirebaseCloud() {
       let token;
       try { token = await user.getIdTokenResult(); } catch (_) { return; }
       if (authEpoch !== accountAuthEpoch) return;
-      if (token.signInProvider !== "google.com" || !user.emailVerified) {
+      if (token.signInProvider !== "google.com" || !user.emailVerified || token.claims?.firebase?.tenant) {
         showToast("הענן זמין בחשבון Google מאומת בלבד.", true);
         await authMod.signOut(state.fb.auth);
         return;
@@ -4599,10 +4605,10 @@ async function initFirebaseCloud() {
       };
       authAdminUnsub = fsMod.onSnapshot(roleRef, setRole, () => {});
       closeModal("authRequiredModal", { skipHistoryBack: true });
-      await switchEditScope({ type: "personal", uid: user.uid });
-      if (authEpoch !== accountAuthEpoch) return;
       vaultCtl.attachCloud(fsMod, state.fb.db);
       vaultCtl.handleSignIn(user);
+      await switchEditScope({ type: "personal", uid: user.uid });
+      if (authEpoch !== accountAuthEpoch) return;
       if (authEpoch === accountAuthEpoch && state.pendingPostLoginEdit) {
         state.pendingPostLoginEdit = false;
         if (canEditNow()) setEditMode(true);
@@ -4808,7 +4814,7 @@ async function importLegacyPublicDraft() {
 }
 
 // =========================================================================
-// AI key storage is local to this browser. The old encrypted vault is read-only.
+// Account key sync and optional read-only recovery of old backups.
 const vaultCtl = PrivateVault.createVaultController({
   storage: localStorage,
   callbacks: {
@@ -4826,18 +4832,27 @@ vaultCtl.initGuest();
 
 function updateVaultButtonsVisibility() {
   if (!$("aiRestoreVaultBtn")) return;
-  const { hasBackup, cloudUnavailable, readFailed, loading, saving } = aiVaultStatus;
+  const { hasBackup, legacyFailed, readFailed, loading, saving, cloud } = aiVaultStatus;
   const busy = Boolean(loading || saving);
   for (const id of Object.values(aiFields)) $(id).disabled = busy;
   $("aiSaveCfgBtn").disabled = busy;
+  $("aiSaveCfgBtn").textContent = cloud === "guest" ? "שמור במכשיר זה" : "שמור וסנכרן לענן";
   $("aiRevealKeysBtn").disabled = busy;
+  $("aiReloadKeysBtn").disabled = busy;
   $("aiTestCfgBtn").disabled = busy || $("aiTestCfgBtn").dataset.testing === "true";
   $("aiRestoreVaultBtn").hidden = !hasBackup;
   $("aiRestoreVaultBtn").disabled = busy;
-  $("aiVaultStatus").hidden = !readFailed;
-  $("aiVaultStatus").textContent = readFailed ? "לא ניתן היה לקרוא את אחסון המפתחות בדפדפן. אפשר לנסות להזין ולשמור שוב." : "";
+  const cloudText = {
+    synced: "מסונכרן לענן של חשבון Google שלך.",
+    empty: "עדיין לא נשמרו מפתחות בענן. אם מופיעים מפתחות מהמכשיר הזה, אפשר לשמור אותם לחשבון.",
+    offline: "אין כרגע חיבור מאומת לענן. שינויים בטופס לא יישמרו עד שתשמור שוב בחיבור תקין.",
+    denied: "Firebase לא אישר גישה למפתחות בענן. בדוק את חוקי Firestore ואת חשבון Google המחובר.",
+    guest: "מצב אורח: שמירה בדפדפן הזה בלבד, בנפרד מחשבון Google."
+  }[cloud] || "";
+  $("aiVaultStatus").textContent = cloudText || (readFailed ? "לא ניתן היה לקרוא את המפתחות השמורים במכשיר." : "");
+  $("aiVaultStatus").hidden = !$("aiVaultStatus").textContent;
   const legacy = $("aiLegacyRecovery");
-  legacy.hidden = !(hasBackup || cloudUnavailable);
+  legacy.hidden = !(hasBackup || legacyFailed);
   if (legacy.hidden) legacy.open = false;
   $("aiLegacyRecoveryStatus").textContent = hasBackup
     ? "אפשר לטעון מפתחות מגיבוי ישן עם הסיסמה שנבחרה כשנוצר. הפעולה לא נדרשת לשימוש רגיל ולא משנה את הגיבוי."
@@ -4878,7 +4893,7 @@ async function submitVaultUnlock() {
     for (const [name, id] of Object.entries(aiFields)) $(id).value = name === "provider" && recovered[name] === "free" ? "auto" : recovered[name];
     clearAiTest();
     updateAiFormStatus();
-    setAiTest("המפתחות מהגיבוי נטענו לטופס. כדי להשתמש בהם, בחר שמירה במכשיר זה.", "ok");
+    setAiTest("המפתחות מהגיבוי נטענו לטופס. כדי להשתמש בהם, בחר שמור וסנכרן לענן.", "ok");
     $("aiLegacyRecovery").open = false;
     $("aiSaveCfgBtn").focus();
   } catch (err) {
@@ -6805,15 +6820,27 @@ function bindEvents() {
     $(id).addEventListener("input", () => { clearAiTest(); updateAiFormStatus(); });
     $(id).addEventListener("change", updateAiFormStatus);
   }
+  $("aiReloadKeysBtn").onclick = () => {
+    if (confirm("לטעון את הערכים העדכניים ולוותר על השינויים שלא נשמרו בטופס?")) populateAiCfgUi();
+  };
   $("aiSaveCfgBtn").onclick = async () => {
     if (vaultCtl.isBusy()) return;
     clearAiTest();
     const epoch = scopeEpoch;
-    const saved = await vaultCtl.saveKeys(readAiForm());
+    const result = await vaultCtl.saveKeys(readAiForm(), aiFormVersion);
     if (epoch !== scopeEpoch || !$("cloudModal").classList.contains("open")) return;
-    if (!saved) return setAiTest("המפתחות לא נשמרו. בדוק שהדפדפן מאפשר אחסון באתר הזה ונסה שוב.", "error");
-    populateAiCfgUi();
-    setAiTest(vaultCtl.hasActiveKeys() ? "המפתחות נשמרו בדפדפן הזה." : "אין מפתחות שמורים בדפדפן הזה.", "ok");
+    if (!result.saved) {
+      const problem = {
+        conflict: "השמירה לא בוצעה: המפתחות השתנו במכשיר אחר. טען את הערכים העדכניים ובדוק אותם לפני שמירה חוזרת.",
+        denied: "השמירה נדחתה. בדוק את חשבון Google ואת חוקי Firestore. הערכים נשארו בטופס.",
+        offline: "השמירה לענן לא הושלמה. השאר את הטופס פתוח ונסה שוב לאחר חידוש החיבור.",
+        unknown: "לא התקבל אישור מהענן. המתן לחידוש החיבור ובדוק את הערכים לפני ניסיון נוסף."
+      }[result.reason] || "המפתחות לא נשמרו. בדוק שאחסון האתר בדפדפן זמין ונסה שוב.";
+      return setAiTest(problem, "error");
+    }
+    setAiKeysVisible(false);
+    if (!result.cloud) populateAiCfgUi();
+    setAiTest(result.cloud ? "השמירה אושרה בענן. המפתחות זמינים בחשבון הזה במכשירים אחרים." : "המפתחות נשמרו בדפדפן הזה בלבד.", "ok");
   };
   $("aiRevealKeysBtn").onclick = (event) => setAiKeysVisible(event.currentTarget.getAttribute("aria-pressed") !== "true");
   $("aiTestCfgBtn").onclick = async () => {

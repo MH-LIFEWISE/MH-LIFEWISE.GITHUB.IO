@@ -77,6 +77,15 @@ service cloud.firestore {
         && v.uiPrefs is map && v.uiPrefs.keys().hasOnly(['theme'])
         && (!('theme' in v.uiPrefs) || v.uiPrefs.theme in ['dark','light']);
     }
+    function cloudAiKeys(d) {
+      return d.keys().hasOnly(['provider','gemini','groq','openrouter','updatedAt'])
+        && d.keys().hasAll(['provider','gemini','groq','openrouter','updatedAt'])
+        && d.provider in ['auto','gemini','groq','openrouter','free']
+        && d.gemini is string && d.gemini.size() <= 300
+        && d.groq is string && d.groq.size() <= 300
+        && d.openrouter is string && d.openrouter.size() <= 300
+        && d.updatedAt is string && d.updatedAt.size() <= 64;
+    }
 
     // A project's authorized operator provisions the role marker in Firebase Console.
     // The web client can neither change roles nor list other users/markers.
@@ -97,6 +106,12 @@ service cloud.firestore {
       match /private/vault {
         allow get, delete: if owner(uid);
         allow create, update: if owner(uid) && encryptedVault(request.resource.data);
+      }
+      // The signed-in owner's synced AI keys. No list, no cross-user access,
+      // and the public read rule above never reaches this private path.
+      match /private/aiKeysV1 {
+        allow get, delete: if owner(uid);
+        allow create, update: if owner(uid) && cloudAiKeys(request.resource.data);
       }
     }
     // Rules that match by union must never add access to the private paths above.

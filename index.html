@@ -758,16 +758,17 @@
             <input type="password" id="aiKeyOpenRouter" class="input-field" dir="ltr" placeholder="sk-or-..." autocomplete="off" autocapitalize="off" spellcheck="false">
           </div>
           <p style="margin:0 0 8px;font-size:0.83rem;color:var(--text-muted);">
-            המפתחות נשמרים בדפדפן הזה בלבד. בחשבון שמחובר עם Google הם זמינים בחזרה לאותו חשבון, בלי סיסמה נוספת.
+            לחיצה על ״שמור וסנכרן לענן״ שומרת את המפתחות בחשבון Google המחובר. הם זמינים במכשירים אחרים באותו חשבון, בלי סיסמה נוספת. כאורח השמירה מקומית בלבד. המפתחות מוסתרים כברירת מחדל.
           </p>
           <p id="aiFormStatus" class="ai-form-status"></p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <button type="button" id="aiSaveCfgBtn" class="btn btn-sm btn-primary">שמור במכשיר זה</button>
+            <button type="button" id="aiSaveCfgBtn" class="btn btn-sm btn-primary">שמור וסנכרן לענן</button>
+            <button type="button" id="aiReloadKeysBtn" class="btn btn-sm btn-soft" hidden>טען ערכים עדכניים</button>
             <button type="button" id="aiTestCfgBtn" class="btn btn-sm btn-soft">בדוק חיבור AI</button>
             <button type="button" id="aiRevealKeysBtn" class="btn btn-sm btn-soft" aria-pressed="false" aria-controls="aiKeyGemini aiKeyGroq aiKeyOpenRouter">הצג מפתחות</button>
           </div>
           <p id="aiTestResult" class="ai-test-result" role="status" aria-live="polite" hidden></p>
-          <div id="aiVaultStatus" style="margin-top:8px;font-size:0.83rem;font-weight:700;color:var(--text-muted);"></div>
+          <div id="aiVaultStatus" role="status" aria-live="polite" style="margin-top:8px;font-size:0.83rem;font-weight:700;color:var(--text-muted);"></div>
         </div>
 
         <details id="aiLegacyRecovery" class="card private-account-only" style="margin-bottom:14px;" hidden>
@@ -801,7 +802,7 @@
         </div>
         <div id="vaultUnlockErr" style="min-height:1.2em;font-size:0.85rem;font-weight:700;color:var(--danger);"></div>
         <p style="margin:0;font-size:0.8rem;color:var(--text-muted);">
-          הטעינה תחליף רק את מה שמוצג בטופס, ולא את המפתחות השמורים או את הגיבוי. בלי הסיסמה הישנה, אפשר לסגור ולהזין מפתחות במכשיר הזה.
+          הטעינה תחליף רק את מה שמוצג בטופס, ולא את המפתחות השמורים או את הגיבוי. בלי הסיסמה הישנה, אפשר לסגור ולהזין מפתחות חדשים.
         </p>
       </div>
       <div class="modal-footer" style="display:flex;gap:8px;flex-wrap:wrap;">
