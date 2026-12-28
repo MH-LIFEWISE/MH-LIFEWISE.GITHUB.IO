@@ -1,5 +1,5 @@
 // MH-LIFEWISE Service Worker v5.3 — Full CMS, Ad-Free Video Shield, Instant Update & Auth-Safe
-const CACHE_NAME = 'MH-LIFE-OS-v5.4-welldone-3d';
+const CACHE_NAME = 'MH-LIFE-OS-v5.4-lab3d-inline-videos';
 
 const AD_BLOCK_HOSTS = [
   'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
@@ -19,11 +19,8 @@ const CORE_ASSETS = [
   './',
   './index.html',
   './styles.css',
-  './welldone.css',
-  './welldone-data.js',
-  './models-3d.js',
-  './welldone-hub.js',
   './app.js',
+  './lab3d.js',
   './nutrition-ai.js',
   './default-data.js',
   './firebase-config.js',

@@ -3,7 +3,6 @@ import { getActiveFirebaseConfig } from "./firebase-config.js";
 import { publicTemplate, passiveHtml, safeColor } from "./public-template.js";
 import * as PrivateVault from "./private-vault.js";
 import { requestNutritionAi, testProvider, providerLabel } from "./nutrition-ai.js";
-import { initWelldoneHub } from "./welldone-hub.js";
 
 const STORAGE_GUEST_KEY = "MH-LIFEWISE_guest_v2";
 const STORAGE_UI_KEY = "MH-LIFEWISE_ui_v2";
@@ -1195,12 +1194,12 @@ function applyCmsToDom() {
   }
 
   // 4. לשוניות ניווט (שמות, אייקונים והצגה/הסתרה)
-  const tabKeys = ["today", "guides", "fitness", "nutrition", "home", "journal", "sanctuary"];
+  const tabKeys = ["today", "guides", "fitness", "nutrition", "home", "lab3d", "journal"];
   let visibleTabCount = 0;
   tabKeys.forEach((k) => { if (cms.tabs?.[k]?.visible !== false) visibleTabCount++; });
 
   tabKeys.forEach((k) => {
-    const cfg = cms.tabs?.[k] || (k === "sanctuary" ? { icon: "🧘", label: "סטודיו 3D", mobileLabel: "3D", visible: true } : {});
+    const cfg = cms.tabs?.[k] || {};
     const isVisible = visibleTabCount === 0 ? k === "today" : cfg.visible !== false;
     const dBtn = document.querySelector(`.desktop-tabs [data-tab="${k}"]`);
     if (dBtn) {
@@ -1842,6 +1841,119 @@ function stopAllInlineVideos() {
 // =========================================================================
 // TAB 2: GUIDES
 // =========================================================================
+
+// ---- Shared Inline Video Player Helpers (Fitness, Guides, 3D Lab & more) ----
+function buildInlineVideoCardHtml(rawUrl, title = "סרטון הדרכה") {
+  const parsed = parsePlayableVideoUrl(rawUrl);
+  if (!parsed) return "";
+  const safeTitle = escapeHtml(title || "סרטון הדרכה");
+  if (parsed.kind === "youtube") {
+    return `<div class="inline-video-box" data-inline-yt="${escapeHtml(parsed.ytId)}" data-inline-title="${safeTitle}" data-inline-url="${escapeHtml(safeUrl(parsed.rawUrl || rawUrl))}">
+              <img class="inline-video-thumb" src="https://i.ytimg.com/vi/${escapeHtml(parsed.ytId)}/hqdefault.jpg" alt="${safeTitle}" loading="lazy">
+              <button type="button" class="inline-video-play-btn" data-inline-play aria-label="הפעל סרטון ${safeTitle}">
+                <span class="inline-play-circle">▶</span>
+                <span class="inline-play-label">לחץ להפעלת הסרטון כאן</span>
+              </button>
+            </div>`;
+  }
+  return `<div class="inline-video-box is-playing">
+            <video src="${escapeHtml(parsed.directUrl)}" controls playsinline preload="metadata"></video>
+          </div>`;
+}
+
+function bindInlineVideoBoxes(root = document) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll(".inline-video-box[data-inline-yt]").forEach((box) => {
+    if (box._boundInlineVideo) return;
+    box._boundInlineVideo = true;
+    const ytId = box.dataset.inlineYt;
+    const title = box.dataset.inlineTitle || "סרטון הדרכה";
+    const rawUrl = box.dataset.inlineUrl || `https://youtu.be/${ytId}`;
+    const resetBox = () => {
+      box.classList.remove("is-playing");
+      box.innerHTML = `
+        <img class="inline-video-thumb" src="https://i.ytimg.com/vi/${escapeHtml(ytId)}/hqdefault.jpg" alt="${escapeHtml(title)}" loading="lazy">
+        <button type="button" class="inline-video-play-btn" data-inline-play aria-label="הפעל סרטון ${escapeHtml(title)}">
+          <span class="inline-play-circle">▶</span>
+          <span class="inline-play-label">לחץ להפעלת הסרטון כאן</span>
+        </button>
+      `;
+      attachPlay();
+    };
+    box._resetInline = resetBox;
+
+    const attachPlay = () => {
+      const btn = box.querySelector("[data-inline-play]");
+      if (!btn) return;
+      btn.onclick = () => {
+        stopAllInlineVideos();
+        let mode = "adfree";
+        const renderPlaying = () => {
+          const domain = mode === "standard" ? "https://www.youtube.com" : "https://www.youtube-nocookie.com";
+          const embedHtml = `<iframe src="${domain}/embed/${encodeURIComponent(ytId)}?autoplay=1&rel=0&iv_load_policy=3&cc_load_policy=0&fs=1&playsinline=1" title="${escapeHtml(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe>`;
+          box.classList.add("is-playing");
+          box.innerHTML = `
+            <div class="inline-video-stage" data-vid-stage>
+              ${mode === "adfree" ? `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9be5cd;font-size:0.84rem;font-weight:700;">🛡️ טוען זרם וידאו נקי ללא פרסומות...</div>` : embedHtml}
+            </div>
+            <div class="inline-video-toolbar">
+              <button type="button" class="btn btn-xs btn-danger" data-inline-stop>✕ סגור נגן</button>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span style="font-size:0.72rem;color:var(--text-muted);" data-inline-status>${mode === "adfree" ? "🛡️ נקי" : "🎬 No-Cookie"}</span>
+                <button type="button" class="btn btn-xs btn-soft" data-inline-mirror>🔄 החלף שרת</button>
+                <button type="button" class="btn btn-xs" data-inline-expand>⛶ פתח מוגדל</button>
+              </div>
+            </div>
+          `;
+          box.querySelector("[data-inline-stop]").onclick = resetBox;
+          box.querySelector("[data-inline-mirror]").onclick = () => {
+            mode = mode === "adfree" ? "nocookie" : (mode === "nocookie" ? "standard" : "adfree");
+            renderPlaying();
+          };
+          box.querySelector("[data-inline-expand]").onclick = () => {
+            const cardLink = box.closest(".exercise-row, .guide-video-item")?.querySelector("a.link-chip");
+            if (cardLink) { cardLink.click(); return; }
+            const tmp = document.createElement("a");
+            tmp.href = rawUrl;
+            tmp.textContent = title;
+            document.body.appendChild(tmp);
+            tmp.click();
+            tmp.remove();
+          };
+          if (mode === "adfree") {
+            const stage = box.querySelector("[data-vid-stage]");
+            const stLbl = box.querySelector("[data-inline-status]");
+            fetchAdFreeYoutubeStream(ytId).then((stream) => {
+              if (!document.body.contains(stage) || mode !== "adfree") return;
+              if (stream?.streamUrl) {
+                stage.innerHTML = `<video src="${escapeHtml(stream.streamUrl)}" poster="${escapeHtml(stream.poster)}" controls autoplay playsinline></video>`;
+                const vEl = stage.querySelector("video");
+                if (vEl) vEl.onerror = () => { stage.innerHTML = embedHtml; if (stLbl) stLbl.textContent = "🛡️ No-Cookie"; };
+                if (stLbl) stLbl.textContent = "🛡️ ללא פרסומות ✓";
+              } else {
+                stage.innerHTML = embedHtml;
+                if (stLbl) stLbl.textContent = "🛡️ No-Cookie";
+              }
+            });
+          }
+        };
+        renderPlaying();
+      };
+    };
+    attachPlay();
+  });
+}
+window.buildInlineVideoCardHtml = buildInlineVideoCardHtml;
+window.bindInlineVideoBoxes = bindInlineVideoBoxes;
+
+const GUIDE_TO_LAB3D = {
+  "g-dental": { id: "dental-bass", label: "🧊 הדמיית 3D: צחצוח ב-45° וטיימר" },
+  "g-posture": { id: "ergo-posture", label: "🧊 הדמיית 3D: יציבה וארגונומיה" },
+  "g-eyes": { id: "eye-relax", label: "🧊 הדמיית 3D: עיניים ו-20-20-20" },
+  "g-breath-voice": { id: "breath-sleep", label: "🧊 הדמיית 3D: נשימה סרעפתית" },
+  "g-sleep": { id: "breath-sleep", label: "🧊 הדמיית 3D: מחזורי שינה" }
+};
+
 function renderGuides() {
   const all = state.data.guides || [];
   const cats = ["הכל", ...new Set(all.map((g) => g.category).filter(Boolean))];
@@ -1892,15 +2004,37 @@ function renderGuides() {
         ${(g.points || []).map((pt) => `<li>${escapeHtml(pt)}</li>`).join("")}
       </ul>
 
-      ${(g.links || []).length ? `
-        <div class="links-row">
-          ${g.links.map((l) => `<a class="link-chip" href="${escapeHtml(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">🔗 ${escapeHtml(l.label || l.url)}</a>`).join("")}
-        </div>
-      ` : ""}
+      ${(() => {
+        const allLinks = g.links || [];
+        const videoLinks = allLinks.filter((l) => Boolean(parsePlayableVideoUrl(l.url)));
+        const otherLinks = allLinks.filter((l) => !parsePlayableVideoUrl(l.url));
+        const labEntry = GUIDE_TO_LAB3D[g.id];
+        const vidHtml = videoLinks.length ? `
+          <div class="guide-inline-videos">
+            ${videoLinks.map((l) => `
+              <div class="guide-video-item">
+                <div class="guide-video-label">
+                  <span>🎬 ${escapeHtml(l.label || "סרטון הדרכה")}</span>
+                  <a class="link-chip" href="${escapeHtml(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer" style="padding:2px 8px;font-size:0.72rem;">⛶ מוגדל</a>
+                </div>
+                ${buildInlineVideoCardHtml(l.url, l.label || g.title)}
+              </div>
+            `).join("")}
+          </div>` : "";
+        const chipHtml = (otherLinks.length || labEntry) ? `
+          <div class="links-row">
+            ${labEntry ? `<button type="button" class="lab3d-launch-chip" data-open-lab3d="${escapeHtml(labEntry.id)}">${escapeHtml(labEntry.label)}</button>` : ""}
+            ${otherLinks.map((l) => `<a class="link-chip" href="${escapeHtml(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">🔗 ${escapeHtml(l.label || l.url)}</a>`).join("")}
+          </div>` : "";
+        return vidHtml + chipHtml;
+      })()}
 
       ${g.note ? `<div class="guide-note">💡 ${escapeHtml(g.note)}</div>` : ""}
     </article>
   `).join("");
+
+  bindInlineVideoBoxes(grid);
+  grid.querySelectorAll("[data-open-lab3d]").forEach((b) => { b.onclick = () => window.openLab3DModel?.(b.dataset.openLab3d); });
 
   grid.querySelectorAll("[data-move-guide]").forEach((b) => {
     b.onclick = () => requireAuthForEdit(() => {
@@ -3773,7 +3907,7 @@ function applyCurrentStudioTabToStateOnly() {
       text: $("stAnnText").value.trim()
     };
   } else if (activeStudioTab === "banners" && body.querySelector("[data-st-b-eye]")) {
-    ["today", "guides", "fitness", "nutrition", "home", "journal", "sanctuary"].forEach((k) => {
+    ["today", "guides", "fitness", "nutrition", "home", "journal"].forEach((k) => {
       cms.bannersText[k] = {
         eyebrow: (body.querySelector(`[data-st-b-eye="${k}"]`)?.value || "").trim(),
         title: (body.querySelector(`[data-st-b-title="${k}"]`)?.value || "").trim(),
@@ -3787,7 +3921,7 @@ function applyCurrentStudioTabToStateOnly() {
       if (val) cms.sectionTitles[inp.dataset.stSec] = val;
     });
   } else if (activeStudioTab === "nav" && $("stWSearch")) {
-    const tabKeys = ["today", "guides", "fitness", "nutrition", "home", "journal", "sanctuary"];
+    const tabKeys = ["today", "guides", "fitness", "nutrition", "home", "journal"];
     let anyVis = false;
     tabKeys.forEach((k) => {
       const vis = Boolean(body.querySelector(`[data-st-t-vis="${k}"]`)?.checked);
@@ -4014,7 +4148,7 @@ function renderSiteStudioTab(tab) {
   }
 
   if (tab === "banners") {
-    const keys = ["today", "guides", "fitness", "nutrition", "home", "journal", "sanctuary"];
+    const keys = ["today", "guides", "fitness", "nutrition", "home", "journal"];
     const secLabels = {
       todayPhases: "כותרת מדור: זרימת היום (היום שלי)",
       nutritionRecipes: "כותרת מדור: מתכונים (תזונה)",
@@ -4081,7 +4215,7 @@ function renderSiteStudioTab(tab) {
   }
 
   if (tab === "nav") {
-    const tabKeys = ["today", "guides", "fitness", "nutrition", "home", "journal", "sanctuary"];
+    const tabKeys = ["today", "guides", "fitness", "nutrition", "home", "journal"];
     const w = cms.widgets || {};
     body.innerHTML = `
       <div class="studio-card">
@@ -5323,6 +5457,7 @@ function switchTab(tab, { preserveScroll = false, fromBack = false, skipHistory 
   saveUi();
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
   $(`view-${tab}`)?.classList.add("active");
+  if (tab === "lab3d" && typeof window.renderLab3D === "function") window.renderLab3D();
   document.querySelectorAll("[data-tab]").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tab);
   });
@@ -5334,7 +5469,6 @@ function switchTab(tab, { preserveScroll = false, fromBack = false, skipHistory 
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   refreshAllHorizontalScrollers();
-  if (tab === "sanctuary" && window.__welldoneHub) { try { window.__welldoneHub.refresh(); } catch {} }
   setTimeout(updateScrollDockFn, 120);
 }
 
@@ -6500,6 +6634,7 @@ function applyTheme(isLight) {
   localStorage.setItem(STORAGE_THEME_KEY + (state.editScope.type === "global" ? "_publicDraft" : state.editScope.uid ? "_" + state.editScope.uid : "_guest"), value);
 }
 
+window.switchTab = switchTab;
 function renderAll() {
   renderMetaAndBanners();
   renderToday();
@@ -7232,34 +7367,6 @@ function boot() {
   navTabStack = startTab === "today" ? ["today"] : ["today", startTab];
   initAppBackNavigation();
   switchTab(startTab, { preserveScroll: true, skipHistory: true });
-  try {
-    window.__welldoneHub = initWelldoneHub($("welldoneHubRoot"), {
-      getWater: () => Number(state.ui?.waterCups || 0),
-      getWaterGoal: () => Number(state.data?.meta?.waterGoalCups || 10),
-      onAddWater: () => {
-        state.ui.waterCups = (Number(state.ui?.waterCups || 0)) + 1;
-        state.ui.waterDate = todayIso();
-        saveUi();
-        renderWaterWidget();
-        showToast("💧 נוספה כוס מים (250 מ״ל)");
-      },
-      onLogPain: (entry) => {
-        if (!Array.isArray(state.data.painLogs)) state.data.painLogs = [];
-        state.data.painLogs.unshift({
-          id: uid("p"),
-          date: entry.date || todayIso(),
-          area: entry.zone,
-          level: Number(entry.level) || 5,
-          notes: entry.note || "נרשם ממפת הכאב 3D"
-        });
-        saveData("", { allowGuestLocal: true });
-        renderJournalAndHealth();
-      },
-      onToast: (msg) => showToast(msg)
-    });
-  } catch (err) {
-    console.warn("WellDone 3D Hub init warning:", err);
-  }
   state.fb.readyPromise = initFirebaseCloud();
 
   // הצגת הודעת זכויות היוצרים בכניסה ראשונה בלבד (לא קופצת לאדמין ונשלטת מה-CMS)

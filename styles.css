@@ -1553,3 +1553,282 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
 .ai-key-status[data-state="empty"] { color:var(--text-muted); }
 
 .ai-form-status:empty { display:none; }
+
+
+/* =====================================================================
+   WellDone 3D & Evidence Lab + Universal Inline Videos
+   ===================================================================== */
+.guide-inline-videos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.guide-video-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.guide-video-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lab3d-launch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(47, 156, 136, 0.35);
+  background: rgba(47, 156, 136, 0.12);
+  color: var(--primary-dark, #165e53);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.lab3d-launch-chip:hover {
+  background: rgba(47, 156, 136, 0.22);
+  transform: translateY(-1px);
+}
+[data-theme="dark"] .lab3d-launch-chip {
+  color: #a9ead4;
+  border-color: rgba(169, 234, 212, 0.32);
+  background: rgba(47, 156, 136, 0.2);
+}
+
+.lab3d-selector-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 12px 0 16px;
+}
+.lab3d-pick-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: right;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border, rgba(20, 60, 54, 0.14));
+  background: var(--surface, #ffffff);
+  color: var(--text);
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
+}
+.lab3d-pick-card:hover {
+  border-color: #2f9c88;
+  transform: translateY(-1px);
+}
+.lab3d-pick-card.is-selected {
+  border-color: #2f9c88;
+  box-shadow: 0 0 0 2px rgba(47, 156, 136, 0.22);
+  background: rgba(47, 156, 136, 0.08);
+}
+.lab3d-pick-icon {
+  font-size: 1.55rem;
+  flex-shrink: 0;
+}
+.lab3d-pick-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.lab3d-pick-body strong {
+  font-size: 0.85rem;
+  line-height: 1.25;
+}
+.lab3d-pick-body small {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.lab3d-main-card {
+  margin-bottom: 16px;
+}
+.lab3d-stage-wrap {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(47, 156, 136, 0.22);
+  margin: 8px 0 12px;
+  touch-action: none;
+}
+.lab3d-canvas {
+  display: block;
+  width: 100%;
+  height: 360px;
+  cursor: grab;
+}
+.lab3d-canvas:active {
+  cursor: grabbing;
+}
+.lab3d-hud-top {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  left: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+  gap: 8px;
+}
+.lab3d-drag-hint {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 25, 22, 0.65);
+  color: #e8f8f2;
+  backdrop-filter: blur(6px);
+}
+.lab3d-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--surface-alt, rgba(26, 95, 86, 0.06));
+  border-top: 1px solid rgba(47, 156, 136, 0.16);
+}
+.lab3d-mode-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-right: auto;
+}
+.lab3d-mode-pills .is-active {
+  outline: 2px solid rgba(47, 156, 136, 0.45);
+}
+
+.lab3d-timer-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  margin-bottom: 12px;
+  background: rgba(47, 156, 136, 0.09);
+  border: 1px solid rgba(47, 156, 136, 0.24);
+}
+.lab3d-timer-display {
+  font-size: 1.5rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #165e53;
+  min-width: 72px;
+}
+[data-theme="dark"] .lab3d-timer-display {
+  color: #9be5cd;
+}
+
+.lab3d-info-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+  margin-top: 10px;
+}
+.lab3d-steps-box,
+.lab3d-science-box {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-alt, rgba(26, 95, 86, 0.04));
+  border: 1px solid var(--border, rgba(20, 60, 54, 0.1));
+}
+.lab3d-steps-box h4,
+.lab3d-science-box h4,
+.lab3d-video-section h4 {
+  margin: 0 0 8px;
+  font-size: 0.94rem;
+}
+.lab3d-science-box p {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.62;
+  color: var(--text);
+}
+.lab3d-extra-box {
+  margin-top: 12px;
+}
+.lab3d-video-section {
+  margin-top: 14px;
+}
+.lab3d-videos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.lab3d-tools-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.lab3d-tool-card {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, rgba(20, 60, 54, 0.12));
+  margin-bottom: 12px;
+}
+.lab3d-game-q {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(47, 156, 136, 0.11);
+  font-weight: 800;
+  font-size: 1rem;
+  margin-bottom: 10px;
+  text-align: center;
+}
+.lab3d-game-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.lab3d-game-opts .btn {
+  text-align: right;
+  justify-content: flex-start;
+  white-space: normal;
+  height: auto;
+  padding: 8px 12px;
+}
+.lab3d-offload-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+}
+.lab3d-input {
+  margin-bottom: 6px;
+  font-size: 0.84rem;
+}
+.lab3d-seq-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+.lab3d-library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.lab3d-lib-card {
+  padding: 12px;
+}
+
+@media (max-width: 640px) {
+  .lab3d-canvas { height: 290px; }
+  .lab3d-mode-pills { margin-right: 0; }
+}
