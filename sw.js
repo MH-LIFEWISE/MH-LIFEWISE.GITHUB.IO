@@ -1,5 +1,5 @@
 // MH-LIFEWISE Service Worker v5.3 — Full CMS, Ad-Free Video Shield, Instant Update & Auth-Safe
-const CACHE_NAME = 'MH-LIFE-OS-v5.9-mp4-3d';
+const CACHE_NAME = 'MH-LIFE-OS-v6.0-smooth-60fps';
 
 const AD_BLOCK_HOSTS = [
   'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
@@ -29,11 +29,6 @@ const CORE_ASSETS = [
   './assets/3d/breath-sleep.webp',
   './assets/3d/neck-mobility.webp',
   './assets/3d/uv-skin.webp',
-  './assets/3d/video/ergo-posture.mp4',
-  './assets/3d/video/breath-sleep.mp4',
-  './assets/3d/video/dental-bass.mp4',
-  './assets/3d/video/squat-biomech.mp4',
-  './assets/3d/video/cat-cow.mp4',
   './assets/3d/breath-exhale.webp',
   './assets/3d/dental-bass-2.webp',
   './assets/3d/ergo-slouch.webp',

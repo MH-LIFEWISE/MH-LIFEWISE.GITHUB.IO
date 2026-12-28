@@ -2112,3 +2112,30 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
   display: block;
   background: #121d1a;
 }
+
+/* lab3d-60fps-studio-motion */
+.lab3d-motion-canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 290px;
+  max-height: 460px;
+  background: #0a1110;
+  border-radius: 14px 14px 0 0;
+}
+.lab3d-mode-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.lab3d-controls-bar {
+  justify-content: space-between;
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  .lab3d-motion-canvas {
+    min-height: 230px;
+    aspect-ratio: 4 / 3;
+  }
+}
