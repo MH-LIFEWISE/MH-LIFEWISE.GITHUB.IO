@@ -28,6 +28,8 @@
     {
       id: "dental-bass",
       img: "./assets/3d/dental-bass.webp",
+      video: "./assets/3d/video/dental-bass.mp4",
+      videoCaption: "צחצוח Bass — רטט עדין וגלישה לאורך קו החניכיים בזווית 45°",
       frames: [
         { src: "./assets/3d/dental-bass.webp", label: "שן אחורית — זווית 45°" },
         { src: "./assets/3d/dental-bass-2.webp", label: "שיניים קדמיות — זווית 45°" }
@@ -56,6 +58,8 @@
     {
       id: "cat-cow",
       img: "./assets/3d/cat-cow.webp",
+      video: "./assets/3d/video/cat-cow.mp4",
+      videoCaption: "חתול־פרה — קימור וקיעור חלקים של עמוד השדרה בקצב הנשימה",
       frames: [
         { src: "./assets/3d/cat-cow-cow.webp", label: "שאיפה — קיעור (Cow)" },
         { src: "./assets/3d/cat-cow.webp", label: "מעבר נייטרלי" },
@@ -84,6 +88,8 @@
     {
       id: "ergo-posture",
       img: "./assets/3d/ergo-posture.webp",
+      video: "./assets/3d/video/ergo-posture.mp4",
+      videoCaption: "ארגונומיה — מעבר מישיבה זקופה 90° לרכינה קלה וחזרה",
       compare: {
         goodSrc: "./assets/3d/ergo-posture.webp",
         goodLabel: "ישיבה נכונה 90°",
@@ -112,6 +118,8 @@
     {
       id: "squat-biomech",
       img: "./assets/3d/squat-biomech.webp",
+      video: "./assets/3d/video/squat-biomech.mp4",
+      videoCaption: "סקוואט — ירידה ועלייה חלקות עם גב נייטרלי",
       frames: [
         { src: "./assets/3d/squat-stand.webp", label: "עמידת מוצא זקופה" },
         { src: "./assets/3d/squat-biomech.webp", label: "סקוואט — גב נייטרלי" }
@@ -140,6 +148,8 @@
     {
       id: "breath-sleep",
       img: "./assets/3d/breath-sleep.webp",
+      video: "./assets/3d/video/breath-sleep.mp4",
+      videoCaption: "נשימה סרעפתית — הריאות מתמלאות, הסרעפת יורדת, וחזרה רכה",
       frames: [
         { src: "./assets/3d/breath-exhale.webp", label: "נשיפה מלאה — סרעפת עולה" },
         { src: "./assets/3d/breath-sleep.webp", label: "שאיפה עמוקה — ריאות מתמלאות" }
@@ -241,9 +251,155 @@
     if (typeof fn === "function") { fn(); activeCleanups.delete(el); }
   }
 
-  function mountStudioViewer(container, model) {
+  function mountStudioViewer(container, model, opts = {}) {
     if (!container || !model) return;
     stopContainer(container);
+
+
+    // MODE 0: Lightweight seamless motion loop (MP4, lazy-loaded only when visible)
+    if (model.video && opts.mode !== "compare") {
+      const hasFrames = Array.isArray(model.frames) && model.frames.length > 1;
+      const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let playing = !reduceMotion;
+      let showingStill = false;
+      let zoom = 1;
+      let showPins = false;
+      let activePinIdx = -1;
+      container.innerHTML = `
+        <div class="lab3d-studio-frame" data-studio-frame>
+          <div class="lab3d-studio-tilt" data-studio-tilt>
+            <video class="lab3d-studio-video" data-main-video muted loop playsinline preload="none"
+                   poster="${esc(model.img)}" data-src="${esc(model.video)}" aria-label="${esc(model.title)}"></video>
+            <img class="lab3d-studio-img" data-still-img src="${esc(model.img)}" alt="${esc(model.title)}" draggable="false" hidden>
+            <div class="lab3d-pins-layer" data-pins-layer hidden>
+              ${(model.hotspots || []).map((h, i) => `
+                <button type="button" class="lab3d-pin" style="left:${h.x}%;top:${h.y}%;" data-pin="${i}" aria-label="${esc(h.title)}">
+                  <span class="lab3d-pin-dot"></span>
+                </button>`).join("")}
+            </div>
+            <div class="lab3d-pin-tooltip" data-pin-tip hidden></div>
+          </div>
+          <div class="lab3d-caption-strip" data-pose-caption>${esc(model.videoCaption || model.badge)}</div>
+          <div class="lab3d-controls-bar">
+            <div class="lab3d-mode-tabs">
+              <button type="button" class="btn btn-xs btn-primary" data-video-toggle>${playing ? "⏸ השהה תנועה" : "▶ הפעל תנועה"}</button>
+              ${model.compare ? `<button type="button" class="btn btn-xs" data-video-compare>↔ השוואה לפני/אחרי</button>` : ""}
+              ${hasFrames ? model.frames.map((fr, idx) => `<button type="button" class="btn btn-xs" data-kf-jump="${idx}">${esc(fr.label.split("—")[0].trim())}</button>`).join("") : ""}
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <button type="button" class="btn btn-xs" data-pins-toggle>📍 הצג נקודות</button>
+              <button type="button" class="btn btn-xs" data-zoom-in>+</button>
+              <button type="button" class="btn btn-xs" data-zoom-out>−</button>
+              <button type="button" class="btn btn-xs" data-zoom-reset>↺ איפוס</button>
+            </div>
+          </div>
+        </div>`;
+
+      const videoEl = container.querySelector("[data-main-video]");
+      videoEl.muted = true; // attribute alone is not reliable for autoplay in every browser
+      videoEl.playsInline = true;
+      const stillEl = container.querySelector("[data-still-img]");
+      const capEl = container.querySelector("[data-pose-caption]");
+      const pinsLayer = container.querySelector("[data-pins-layer]");
+      const tip = container.querySelector("[data-pin-tip]");
+      const tBtn = container.querySelector("[data-video-toggle]");
+
+      const ensureLoaded = () => {
+        if (!videoEl.getAttribute("src")) {
+          videoEl.src = videoEl.getAttribute("data-src");
+          videoEl.load();
+        }
+      };
+      const playVideo = () => {
+        ensureLoaded();
+        showingStill = false;
+        stillEl.hidden = true;
+        videoEl.hidden = false;
+        if (capEl) capEl.textContent = model.videoCaption || model.badge;
+        container.querySelectorAll("[data-kf-jump]").forEach((b) => b.classList.remove("btn-soft"));
+        const pr = videoEl.play();
+        if (pr && pr.catch) pr.catch(() => {});
+      };
+      const syncToggle = () => { if (tBtn) tBtn.textContent = playing ? "⏸ השהה תנועה" : "▶ הפעל תנועה"; };
+
+      // Download + play only while the viewer is actually on screen (saves data/CPU).
+      let observer = null;
+      if ("IntersectionObserver" in window) {
+        observer = new IntersectionObserver((entries) => {
+          entries.forEach((en) => {
+            if (en.isIntersecting) { if (playing && !showingStill) playVideo(); }
+            else videoEl.pause();
+          });
+        }, { rootMargin: "160px" });
+        observer.observe(videoEl);
+      } else if (playing) {
+        playVideo();
+      }
+      const onVis = () => { if (document.hidden) videoEl.pause(); else if (playing && !showingStill) playVideo(); };
+      document.addEventListener("visibilitychange", onVis);
+
+      if (tBtn) {
+        tBtn.onclick = () => {
+          playing = !playing;
+          syncToggle();
+          if (playing) playVideo(); else videoEl.pause();
+        };
+      }
+      const cmpBtn = container.querySelector("[data-video-compare]");
+      if (cmpBtn) cmpBtn.onclick = () => mountStudioViewer(container, model, { mode: "compare" });
+
+      if (hasFrames) {
+        container.querySelectorAll("[data-kf-jump]").forEach((b) => {
+          b.onclick = () => {
+            const idx = Number(b.getAttribute("data-kf-jump"));
+            playing = false;
+            showingStill = true;
+            syncToggle();
+            videoEl.pause();
+            videoEl.hidden = true;
+            stillEl.src = model.frames[idx].src;
+            stillEl.hidden = false;
+            if (capEl) capEl.textContent = model.frames[idx].label;
+            container.querySelectorAll("[data-kf-jump]").forEach((x) => x.classList.toggle("btn-soft", x === b));
+          };
+        });
+      }
+
+      const applyZoom = () => {
+        videoEl.style.transform = `scale(${zoom.toFixed(2)})`;
+        stillEl.style.transform = `scale(${zoom.toFixed(2)})`;
+      };
+      container.querySelector("[data-zoom-in]").onclick = () => { zoom = Math.min(1.8, zoom + 0.15); applyZoom(); };
+      container.querySelector("[data-zoom-out]").onclick = () => { zoom = Math.max(1, zoom - 0.15); applyZoom(); };
+      container.querySelector("[data-zoom-reset]").onclick = () => { zoom = 1; applyZoom(); };
+
+      const pinToggleBtn = container.querySelector("[data-pins-toggle]");
+      pinToggleBtn.onclick = () => {
+        showPins = !showPins;
+        pinsLayer.hidden = !showPins;
+        if (!showPins) tip.hidden = true;
+        pinToggleBtn.classList.toggle("btn-soft", showPins);
+        pinToggleBtn.textContent = showPins ? "📍 הסתר נקודות" : "📍 הצג נקודות";
+      };
+      container.querySelectorAll("[data-pin]").forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const idx = Number(btn.getAttribute("data-pin"));
+          if (activePinIdx === idx && !tip.hidden) { tip.hidden = true; activePinIdx = -1; return; }
+          activePinIdx = idx;
+          const h = model.hotspots[idx];
+          tip.innerHTML = `<strong>${esc(h.title)}</strong><span>${esc(h.desc)}</span>`;
+          tip.hidden = false;
+        };
+      });
+
+      activeCleanups.set(container, () => {
+        if (observer) observer.disconnect();
+        document.removeEventListener("visibilitychange", onVis);
+        try { videoEl.pause(); videoEl.removeAttribute("src"); videoEl.load(); } catch {}
+      });
+      return;
+    }
 
     // MODE 1: Interactive Before/After Comparison Slider (Ergonomics — zero text on images!)
     if (model.compare) {
@@ -262,6 +418,7 @@
           <div class="lab3d-caption-strip" data-cmp-caption>גררו את הקו להשוואה: מימין ${esc(model.compare.goodLabel)} • משמאל ${esc(model.compare.badLabel)}</div>
           <div class="lab3d-controls-bar">
             <button type="button" class="btn btn-xs btn-primary" data-cmp-auto>⏸ השהה סריקה</button>
+            ${model.video ? `<button type="button" class="btn btn-xs" data-cmp-video>▶ תנועה חלקה</button>` : ""}
             <button type="button" class="btn btn-xs btn-soft" data-cmp-set="0">✅ ${esc(model.compare.goodLabel)}</button>
             <button type="button" class="btn btn-xs" data-cmp-set="50">↔ 50/50</button>
             <button type="button" class="btn btn-xs btn-danger" data-cmp-set="100">⚠️ ${esc(model.compare.badLabel)}</button>
@@ -296,6 +453,8 @@
       let sweepT = 0;
       let sweepRaf = null;
       const autoBtn = container.querySelector("[data-cmp-auto]");
+      const cmpVideoBtn = container.querySelector("[data-cmp-video]");
+      if (cmpVideoBtn) cmpVideoBtn.onclick = () => mountStudioViewer(container, model, { mode: "video" });
       const sweepLoop = () => {
         if (!document.body.contains(stage)) return;
         if (autoSweep && !dragging) {

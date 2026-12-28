@@ -1,5 +1,5 @@
 // MH-LIFEWISE Service Worker v5.3 — Full CMS, Ad-Free Video Shield, Instant Update & Auth-Safe
-const CACHE_NAME = 'MH-LIFE-OS-v6.3-live-studio';
+const CACHE_NAME = 'MH-LIFE-OS-v6.4-motion-loops';
 
 const AD_BLOCK_HOSTS = [
   'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
@@ -80,6 +80,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.origin !== self.location.origin || url.pathname.includes('/__/')) return;
+  // Motion-loop MP4s: let the browser stream/cache them natively (Range requests),
+  // and never precache them — they load lazily only when a viewer is on screen.
+  if (url.pathname.endsWith('.mp4')) return;
 
   event.respondWith(
     fetch(event.request, { cache: 'no-cache' })
