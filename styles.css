@@ -2104,3 +2104,11 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
   color: #c2f7e6;
   border: 1px solid rgba(130, 232, 202, 0.4);
 }
+
+.lab3d-studio-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  background: #121d1a;
+}

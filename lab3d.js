@@ -27,6 +27,7 @@
   const MODELS = [
     {
       id: "cat-cow",
+      videoSrc: "./assets/3d/video/cat-cow.mp4",
       img: "./assets/3d/cat-cow.webp",
       frames: [
         { src: "./assets/3d/cat-cow-cow.webp", label: "שאיפה — קיעור (Cow)" },
@@ -56,6 +57,7 @@
     },
     {
       id: "dental-bass",
+      videoSrc: "./assets/3d/video/dental-bass.mp4",
       img: "./assets/3d/dental-bass.webp",
       frames: [
         { src: "./assets/3d/dental-bass.webp", label: "שן אחורית — זווית 45°" },
@@ -84,6 +86,7 @@
     },
     {
       id: "ergo-posture",
+      videoSrc: "./assets/3d/video/ergo-posture.mp4",
       img: "./assets/3d/ergo-posture.webp",
       compare: {
         goodSrc: "./assets/3d/ergo-posture.webp",
@@ -112,6 +115,7 @@
     },
     {
       id: "squat-biomech",
+      videoSrc: "./assets/3d/video/squat-biomech.mp4",
       img: "./assets/3d/squat-biomech.webp",
       frames: [
         { src: "./assets/3d/squat-stand.webp", label: "עמידת מוצא זקופה" },
@@ -140,6 +144,7 @@
     },
     {
       id: "breath-sleep",
+      videoSrc: "./assets/3d/video/breath-sleep.mp4",
       img: "./assets/3d/breath-sleep.webp",
       frames: [
         { src: "./assets/3d/breath-exhale.webp", label: "נשיפה מלאה — סרעפת עולה" },
@@ -250,6 +255,117 @@
     let zoom = 1;
     let showPins = true;
     let activePinIdx = -1;
+
+    // MODE 0: Real Silent Looping H.264 MP4 Video (optical-flow 24fps!)
+    if (model.videoSrc) {
+      let curRate = 1.0;
+      let useCompare = false;
+      const renderVideoMode = () => {
+        container.innerHTML = `
+          <div class="lab3d-studio-frame" data-studio-frame>
+            <div class="lab3d-studio-tilt" data-studio-tilt>
+              <video class="lab3d-studio-video" src="${esc(model.videoSrc)}" poster="${esc(model.img)}" autoplay loop muted playsinline preload="auto"></video>
+              <div class="lab3d-pins-layer" data-pins-layer>
+                ${(model.hotspots || []).map((h, i) => `
+                  <button type="button" class="lab3d-pin" style="left:${h.x}%;top:${h.y}%;" data-pin="${i}" aria-label="${esc(h.title)}">
+                    <span class="lab3d-pin-dot"></span>
+                  </button>
+                `).join("")}
+              </div>
+              <div class="lab3d-pin-tooltip" data-pin-tip hidden></div>
+            </div>
+            <div class="lab3d-hud-top">
+              <span class="lab3d-badge-glass">● וידאו לולאה שקט • 24fps</span>
+              <span class="lab3d-drag-hint">${model.compare ? "לחצו להשוואה ידנית" : "ללא קול • מתנגן ברצף"}</span>
+            </div>
+            <div class="lab3d-controls-bar">
+              <button type="button" class="btn btn-xs btn-primary" data-vid-toggle>⏸ השהה</button>
+              <button type="button" class="btn btn-xs" data-vid-speed="0.5">0.5×</button>
+              <button type="button" class="btn btn-xs btn-soft" data-vid-speed="1">1×</button>
+              <button type="button" class="btn btn-xs" data-vid-speed="1.5">1.5×</button>
+              ${model.compare ? `<button type="button" class="btn btn-xs btn-soft" data-mode-cmp>↔ השוואה ידנית</button>` : ""}
+              <button type="button" class="btn btn-xs btn-soft" data-pins-toggle>📍 הסתר נקודות</button>
+            </div>
+          </div>`;
+        const vid = container.querySelector("video");
+        if (vid) {
+          vid.playbackRate = curRate;
+          vid.play().catch(() => {});
+        }
+        const tBtn = container.querySelector("[data-vid-toggle]");
+        if (tBtn && vid) {
+          tBtn.onclick = () => {
+            if (vid.paused) { vid.play().catch(() => {}); tBtn.textContent = "⏸ השהה"; }
+            else { vid.pause(); tBtn.textContent = "▶ הפעל"; }
+          };
+        }
+        container.querySelectorAll("[data-vid-speed]").forEach((b) => {
+          b.onclick = () => {
+            curRate = Number(b.getAttribute("data-vid-speed")) || 1;
+            if (vid) vid.playbackRate = curRate;
+            container.querySelectorAll("[data-vid-speed]").forEach((x) => x.classList.toggle("btn-soft", x === b));
+          };
+        });
+        const pinsLayer = container.querySelector("[data-pins-layer]");
+        const tip = container.querySelector("[data-pin-tip]");
+        const pBtn = container.querySelector("[data-pins-toggle]");
+        if (pBtn && pinsLayer) {
+          pBtn.onclick = () => {
+            showPins = !showPins;
+            pinsLayer.hidden = !showPins;
+            if (!showPins && tip) tip.hidden = true;
+            pBtn.textContent = showPins ? "📍 הסתר נקודות" : "📍 הצג נקודות";
+          };
+        }
+        container.querySelectorAll("[data-pin]").forEach((btn) => {
+          btn.onclick = (e) => {
+            e.stopPropagation();
+            const idx = Number(btn.getAttribute("data-pin"));
+            if (activePinIdx === idx && !tip.hidden) { tip.hidden = true; activePinIdx = -1; return; }
+            activePinIdx = idx;
+            const h = model.hotspots[idx];
+            tip.innerHTML = `<strong>${esc(h.title)}</strong><span>${esc(h.desc)}</span>`;
+            tip.hidden = false;
+          };
+        });
+        const cmpBtn = container.querySelector("[data-mode-cmp]");
+        if (cmpBtn) cmpBtn.onclick = () => { useCompare = true; mountCompare(); };
+      };
+      const mountCompare = () => {
+        let splitPct = 50;
+        container.innerHTML = `
+          <div class="lab3d-studio-frame lab3d-compare-frame">
+            <div class="lab3d-compare-stage" data-compare-stage>
+              <img class="lab3d-studio-img" src="${esc(model.compare.goodSrc)}" alt="${esc(model.compare.goodLabel)}" draggable="false">
+              <div class="lab3d-compare-overlay" data-compare-overlay style="clip-path:inset(0 ${100 - splitPct}% 0 0);">
+                <img class="lab3d-studio-img" src="${esc(model.compare.badSrc)}" alt="${esc(model.compare.badLabel)}" draggable="false">
+              </div>
+              <div class="lab3d-compare-handle" data-compare-handle style="left:${splitPct}%;"><span class="lab3d-compare-knob">↔</span></div>
+              <span class="lab3d-compare-tag bad">${esc(model.compare.badLabel)}</span>
+              <span class="lab3d-compare-tag good">${esc(model.compare.goodLabel)}</span>
+            </div>
+            <div class="lab3d-controls-bar">
+              <button type="button" class="btn btn-xs btn-primary" data-back-vid>▶ חזור לסרטון</button>
+              <button type="button" class="btn btn-xs btn-soft" data-cmp-set="0">✅ תקינה</button>
+              <button type="button" class="btn btn-xs" data-cmp-set="50">↔ 50/50</button>
+              <button type="button" class="btn btn-xs btn-danger" data-cmp-set="100">⚠️ רכינה</button>
+            </div>
+          </div>`;
+        const stage = container.querySelector("[data-compare-stage]");
+        const overlay = container.querySelector("[data-compare-overlay]");
+        const handle = container.querySelector("[data-compare-handle]");
+        const setSplit = (pct) => { splitPct = Math.max(0, Math.min(100, pct)); overlay.style.clipPath = `inset(0 ${100 - splitPct}% 0 0)`; handle.style.left = `${splitPct}%`; };
+        let dragging = false;
+        const moveAt = (cx) => { const r = stage.getBoundingClientRect(); if (r.width) setSplit(((cx - r.left) / r.width) * 100); };
+        stage.addEventListener("pointerdown", (e) => { dragging = true; moveAt(e.clientX); });
+        window.addEventListener("pointermove", (e) => { if (dragging) moveAt(e.clientX); });
+        window.addEventListener("pointerup", () => { dragging = false; });
+        container.querySelectorAll("[data-cmp-set]").forEach((b) => { b.onclick = () => setSplit(Number(b.getAttribute("data-cmp-set"))); });
+        container.querySelector("[data-back-vid]").onclick = () => { useCompare = false; renderVideoMode(); };
+      };
+      renderVideoMode();
+      return;
+    }
 
     // MODE 1: Interactive Before/After Comparison Slider (Ergonomics!)
     if (model.compare) {
