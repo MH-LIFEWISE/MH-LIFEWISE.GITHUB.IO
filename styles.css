@@ -2220,3 +2220,27 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
 .lab3d-studio-img.is-motion-playing.motion-uv-skin {
   animation: mhGentleStudio 6.5s ease-in-out infinite;
 }
+
+/* lab3d readability polish: banner text above overlay, nothing clipped, clear Hebrew */
+.lab3d-banner { min-height: 150px; align-items: center; }
+.lab3d-banner .calm-banner-content { align-items: center; }
+.lab3d-banner-text { min-width: 0; max-width: 720px; }
+.lab3d-banner h2 { font-size: clamp(1.35rem, 3vw, 1.9rem); line-height: 1.25; overflow-wrap: break-word; }
+.lab3d-banner p { font-size: 0.95rem; line-height: 1.6; max-width: 680px; overflow-wrap: break-word; }
+.lab3d-banner .calm-banner-eyebrow { font-size: 0.8rem; }
+.lab3d-selector-grid { grid-template-columns: repeat(auto-fill, minmax(262px, 1fr)); gap: 11px; }
+.lab3d-pick-card { align-items: flex-start; padding: 10px 12px; }
+.lab3d-pick-thumb { width: 78px; height: 50px; border-radius: 10px; }
+.lab3d-pick-body { gap: 3px; padding-top: 1px; }
+.lab3d-pick-body strong { font-size: 0.9rem; line-height: 1.38; unicode-bidi: plaintext; overflow-wrap: break-word; }
+.lab3d-pick-body small { font-size: 0.75rem; line-height: 1.4; }
+.lab3d-caption-strip { font-size: 0.95rem; font-weight: 700; padding: 10px 14px; line-height: 1.45; }
+.lab3d-main-card .card-title { font-size: 1.12rem; line-height: 1.38; unicode-bidi: plaintext; }
+.lab3d-main-card .card-subtitle { font-size: 0.9rem; line-height: 1.55; }
+.lab3d-controls-bar { flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .lab3d-banner { min-height: 0; }
+  .lab3d-banner .calm-banner-content { padding: 16px; }
+  .lab3d-selector-grid { grid-template-columns: 1fr; }
+  .lab3d-pick-thumb { width: 72px; height: 46px; }
+}

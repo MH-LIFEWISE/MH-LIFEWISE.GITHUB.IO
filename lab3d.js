@@ -182,7 +182,7 @@
       id: "eye-relax",
       img: "./assets/3d/eye-relax.webp",
       video: "./assets/3d/video/eye-relax.mp4",
-      videoCaption: "מנוחת עיניים 20-20-20 — מבט לצד וחזרה למיקוד לרחוק",
+      videoCaption: "מנוחת עיניים 20-20-20 — מהמסך הקרוב לקיר הרחוק",
       videoPhases: [[0, "מבט קדימה"], [0.15, "מבט לצד — שרירי העין עובדים"], [0.7, "חזרה למרכז — מיקוד לרחוק ומנוחה"]],
       category: "עיניים ומסכים",
       icon: "👁️",
@@ -902,11 +902,13 @@
     if (!view) return;
     const cats = ["הכל", ...new Set(MODELS.map((m) => m.category))];
     view.innerHTML = `
-      <div class="calm-banner">
-        <div>
-          <div class="eyebrow">WellDone 3D &amp; Evidence Lab</div>
-          <h2>🧊 מעבדת הדמיות 3D נקייה</h2>
-          <p>תמונות סטודיו 3D מקוריות וחדות לחלוטין — ללא כיתובים או נקודות שמסתירות את ההדמיה, עם בחירת מנחים נקייה, השוואת לפני/אחרי ליציבה וכפתור צמצום.</p>
+      <div class="calm-banner lab3d-banner">
+        <div class="calm-banner-content">
+          <div class="lab3d-banner-text">
+            <span class="calm-banner-eyebrow">WellDone 3D • הדמיות מבוססות ראיות</span>
+            <h2>🧊 מעבדת הדמיות 3D</h2>
+            <p>8 הדמיות תנועה חלקות שמראות בדיוק מה לעשות — עם כתובית שלב מתחלפת מתחת לכל הדמיה, בחירת מנחים, והשוואת לפני/אחרי ליציבה. שום דבר לא מסתיר את ההדמיה עצמה.</p>
+          </div>
         </div>
       </div>
       <div class="filter-pills" id="lab3dCatPills">
