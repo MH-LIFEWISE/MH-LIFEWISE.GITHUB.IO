@@ -1990,3 +1990,117 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
   border-color: #63e0be;
   box-shadow: 0 0 0 2px rgba(78, 210, 176, 0.2);
 }
+
+.lab3d-keyframe-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.65s ease-in-out, transform 0.28s ease-out;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.lab3d-keyframe-img.is-active {
+  opacity: 1;
+}
+.lab3d-phase-pill {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(10, 22, 19, 0.84);
+  border: 1px solid rgba(130, 232, 202, 0.38);
+  color: #e8faf4;
+  font-size: 0.82rem;
+  font-weight: 800;
+  backdrop-filter: blur(10px);
+  z-index: 4;
+  white-space: nowrap;
+}
+.lab3d-kf-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+/* Ergonomics Interactive Before/After Comparison Slider */
+.lab3d-compare-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 490px;
+  overflow: hidden;
+  cursor: ew-resize;
+  touch-action: none;
+  background: #121d1a;
+}
+.lab3d-compare-stage > .lab3d-studio-img,
+.lab3d-compare-overlay > .lab3d-studio-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lab3d-compare-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+.lab3d-compare-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: #63e0be;
+  box-shadow: 0 0 12px rgba(99, 224, 190, 0.75);
+  z-index: 4;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.lab3d-compare-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #11221e;
+  border: 2px solid #63e0be;
+  color: #e8faf4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 0.9rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+.lab3d-compare-tag {
+  position: absolute;
+  top: 12px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  z-index: 5;
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+.lab3d-compare-tag.bad {
+  left: 12px;
+  background: rgba(120, 32, 26, 0.82);
+  color: #ffd6d2;
+  border: 1px solid rgba(255, 140, 130, 0.4);
+}
+.lab3d-compare-tag.good {
+  right: 12px;
+  background: rgba(16, 68, 56, 0.82);
+  color: #c2f7e6;
+  border: 1px solid rgba(130, 232, 202, 0.4);
+}

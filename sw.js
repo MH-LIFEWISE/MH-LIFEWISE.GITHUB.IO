@@ -1,5 +1,5 @@
 // MH-LIFEWISE Service Worker v5.3 — Full CMS, Ad-Free Video Shield, Instant Update & Auth-Safe
-const CACHE_NAME = 'MH-LIFE-OS-v5.7-animated-studio-3d';
+const CACHE_NAME = 'MH-LIFE-OS-v5.8-real-motion-3d';
 
 const AD_BLOCK_HOSTS = [
   'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
@@ -29,6 +29,12 @@ const CORE_ASSETS = [
   './assets/3d/breath-sleep.webp',
   './assets/3d/neck-mobility.webp',
   './assets/3d/uv-skin.webp',
+  './assets/3d/breath-exhale.webp',
+  './assets/3d/dental-bass-2.webp',
+  './assets/3d/ergo-slouch.webp',
+  './assets/3d/squat-stand.webp',
+  './assets/3d/cat-cow-cow.webp',
+  './assets/3d/cat-cow-cat.webp',
   './nutrition-ai.js',
   './default-data.js',
   './firebase-config.js',
