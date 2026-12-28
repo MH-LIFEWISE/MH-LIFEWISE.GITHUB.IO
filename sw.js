@@ -1,5 +1,5 @@
 // MH-LIFEWISE Service Worker v5.3 — Full CMS, Ad-Free Video Shield, Instant Update & Auth-Safe
-const CACHE_NAME = 'MH-LIFE-OS-v5.6-studio-3d';
+const CACHE_NAME = 'MH-LIFE-OS-v5.7-animated-studio-3d';
 
 const AD_BLOCK_HOSTS = [
   'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',

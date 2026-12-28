@@ -1966,3 +1966,27 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
   .lab3d-studio-tilt { max-height: 290px; }
   .lab3d-pick-thumb { width: 56px; height: 38px; }
 }
+
+.lab3d-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+.lab3d-pins-layer { z-index: 3; }
+.lab3d-studio-sheen { z-index: 2; }
+.lab3d-inline-drawer {
+  margin-top: 12px;
+  animation: lab3dFadeSlide 0.22s ease-out;
+}
+@keyframes lab3dFadeSlide {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.lab3d-launch-chip.is-open {
+  background: rgba(47, 156, 136, 0.34);
+  border-color: #63e0be;
+  box-shadow: 0 0 0 2px rgba(78, 210, 176, 0.2);
+}

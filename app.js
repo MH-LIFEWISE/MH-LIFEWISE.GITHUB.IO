@@ -2047,7 +2047,7 @@ function renderGuides() {
   `).join("");
 
   bindInlineVideoBoxes(grid);
-  grid.querySelectorAll("[data-open-lab3d]").forEach((b) => { b.onclick = () => window.openLab3DModel?.(b.dataset.openLab3d); });
+  grid.querySelectorAll("[data-open-lab3d]").forEach((b) => { b.onclick = () => window.openLab3DModel?.(b.dataset.openLab3d, b); });
 
   grid.querySelectorAll("[data-move-guide]").forEach((b) => {
     b.onclick = () => requireAuthForEdit(() => {
