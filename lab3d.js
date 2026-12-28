@@ -30,6 +30,7 @@
       img: "./assets/3d/dental-bass.webp",
       video: "./assets/3d/video/dental-bass.mp4",
       videoCaption: "צחצוח Bass — רטט עדין וגלישה לאורך קו החניכיים בזווית 45°",
+      videoPhases: [[0, "רטט עדין בזווית 45° בקו החניכיים"], [0.65, "גלגול רך הרחק מקו החניכיים"]],
       frames: [
         { src: "./assets/3d/dental-bass.webp", label: "שן אחורית — זווית 45°" },
         { src: "./assets/3d/dental-bass-2.webp", label: "שיניים קדמיות — זווית 45°" }
@@ -60,6 +61,7 @@
       img: "./assets/3d/cat-cow.webp",
       video: "./assets/3d/video/cat-cow.mp4",
       videoCaption: "חתול־פרה — קימור וקיעור חלקים של עמוד השדרה בקצב הנשימה",
+      videoPhases: [[0, "נייטרלי — עמידת שש"], [0.18, "נשיפה — קימור Cat"], [0.55, "שאיפה — קיעור Cow"], [0.9, "חזרה לנייטרלי"]],
       frames: [
         { src: "./assets/3d/cat-cow-cow.webp", label: "שאיפה — קיעור (Cow)" },
         { src: "./assets/3d/cat-cow.webp", label: "מעבר נייטרלי" },
@@ -90,6 +92,7 @@
       img: "./assets/3d/ergo-posture.webp",
       video: "./assets/3d/video/ergo-posture.mp4",
       videoCaption: "ארגונומיה — מעבר מישיבה זקופה 90° לרכינה קלה וחזרה",
+      videoPhases: [[0, "ישיבה זקופה 90°"], [0.35, "רכינה קדימה — עומס על הצוואר"], [0.7, "חזרה לישיבה זקופה"]],
       compare: {
         goodSrc: "./assets/3d/ergo-posture.webp",
         goodLabel: "ישיבה נכונה 90°",
@@ -120,6 +123,7 @@
       img: "./assets/3d/squat-biomech.webp",
       video: "./assets/3d/video/squat-biomech.mp4",
       videoCaption: "סקוואט — ירידה ועלייה חלקות עם גב נייטרלי",
+      videoPhases: [[0, "סקוואט עמוק — גב נייטרלי"], [0.25, "עלייה לעמידה"], [0.5, "עמידה זקופה"], [0.65, "ירידה מבוקרת לסקוואט"]],
       frames: [
         { src: "./assets/3d/squat-stand.webp", label: "עמידת מוצא זקופה" },
         { src: "./assets/3d/squat-biomech.webp", label: "סקוואט — גב נייטרלי" }
@@ -150,6 +154,7 @@
       img: "./assets/3d/breath-sleep.webp",
       video: "./assets/3d/video/breath-sleep.mp4",
       videoCaption: "נשימה סרעפתית — הריאות מתמלאות, הסרעפת יורדת, וחזרה רכה",
+      videoPhases: [[0, "שאיפה — ריאות מתמלאות, סרעפת יורדת"], [0.45, "החזקה רכה"], [0.6, "נשיפה ארוכה — הכול מתרפה"]],
       frames: [
         { src: "./assets/3d/breath-exhale.webp", label: "נשיפה מלאה — סרעפת עולה" },
         { src: "./assets/3d/breath-sleep.webp", label: "שאיפה עמוקה — ריאות מתמלאות" }
@@ -176,6 +181,9 @@
     {
       id: "eye-relax",
       img: "./assets/3d/eye-relax.webp",
+      video: "./assets/3d/video/eye-relax.mp4",
+      videoCaption: "מנוחת עיניים 20-20-20 — מבט לצד וחזרה למיקוד לרחוק",
+      videoPhases: [[0, "מבט קדימה"], [0.15, "מבט לצד — שרירי העין עובדים"], [0.7, "חזרה למרכז — מיקוד לרחוק ומנוחה"]],
       category: "עיניים ומסכים",
       icon: "👁️",
       title: "גלגל העין ומנוחה דיגיטלית (כלל 20-20-20)",
@@ -205,6 +213,7 @@
       img: "./assets/3d/neck-mobility.webp",
       video: "./assets/3d/video/neck-mobility.mp4",
       videoCaption: "מוביליות צוואר — Chin Tuck, הנהון עדין וחזרה לנייטרלי",
+      videoPhases: [[0, "נייטרלי"], [0.2, "Chin Tuck — סנטר אחורה"], [0.45, "הנהון עדין למטה"], [0.75, "מבט קל למעלה"], [0.92, "חזרה לנייטרלי"]],
       category: "תנועה וכושר",
       icon: "🧘",
       title: "סיבובי צוואר וכתפיים — מוביליות בטוחה",
@@ -228,6 +237,7 @@
       img: "./assets/3d/uv-skin.webp",
       video: "./assets/3d/video/uv-skin.mp4",
       videoCaption: "הגנת UV — הקרניים נחסמות בשכבת ההגנה ולא חודרות לעור",
+      videoPhases: [[0, "קרני UV יורדות לעבר העור"], [0.35, "שכבת ההגנה מחזירה את הקרניים"], [0.75, "העור מתחת נשאר מוגן"]],
       category: "מוח ורוגע",
       icon: "☀️",
       title: "הזהב של 15 הדקות — חשיפה חכמה ושכבות הגנה",
@@ -338,6 +348,16 @@
         observer.observe(videoEl);
       } else if (playing) {
         playVideo();
+      }
+      // Phase caption follows the loop so each stage is labeled as it happens.
+      if (Array.isArray(model.videoPhases) && model.videoPhases.length) {
+        videoEl.addEventListener("timeupdate", () => {
+          if (showingStill || !videoEl.duration || !capEl) return;
+          const frac = videoEl.currentTime / videoEl.duration;
+          let label = model.videoPhases[0][1];
+          for (const [at, text] of model.videoPhases) if (frac >= at) label = text;
+          if (capEl.textContent !== label) capEl.textContent = label;
+        });
       }
       const onVis = () => { if (document.hidden) videoEl.pause(); else if (playing && !showingStill) playVideo(); };
       document.addEventListener("visibilitychange", onVis);
