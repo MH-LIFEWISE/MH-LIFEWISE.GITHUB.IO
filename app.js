@@ -3,6 +3,7 @@ import { getActiveFirebaseConfig } from "./firebase-config.js";
 import { publicTemplate, passiveHtml, safeColor } from "./public-template.js";
 import * as PrivateVault from "./private-vault.js";
 import { requestNutritionAi, testProvider, providerLabel } from "./nutrition-ai.js";
+import { initWelldoneHub } from "./welldone-hub.js";
 
 const STORAGE_GUEST_KEY = "MH-LIFEWISE_guest_v2";
 const STORAGE_UI_KEY = "MH-LIFEWISE_ui_v2";
@@ -1194,12 +1195,12 @@ function applyCmsToDom() {
   }
 
   // 4. לשוניות ניווט (שמות, אייקונים והצגה/הסתרה)
-  const tabKeys = ["today", "guides", "fitness", "nutrition", "home", "journal"];
+  const tabKeys = ["today", "guides", "fitness", "nutrition", "home", "journal", "sanctuary"];
   let visibleTabCount = 0;
   tabKeys.forEach((k) => { if (cms.tabs?.[k]?.visible !== false) visibleTabCount++; });
 
   tabKeys.forEach((k) => {
-    const cfg = cms.tabs?.[k] || {};
+    const cfg = cms.tabs?.[k] || (k === "sanctuary" ? { icon: "🧘", label: "סטודיו 3D", mobileLabel: "3D", visible: true } : {});
     const isVisible = visibleTabCount === 0 ? k === "today" : cfg.visible !== false;
     const dBtn = document.querySelector(`.desktop-tabs [data-tab="${k}"]`);
     if (dBtn) {
@@ -3772,7 +3773,7 @@ function applyCurrentStudioTabToStateOnly() {
       text: $("stAnnText").value.trim()
     };
   } else if (activeStudioTab === "banners" && body.querySelector("[data-st-b-eye]")) {
-    ["today", "guides", "fitness", "nutrition", "home", "journal"].forEach((k) => {
+    ["today", "guides", "fitness", "nutrition", "home", "journal", "sanctuary"].forEach((k) => {
       cms.bannersText[k] = {
         eyebrow: (body.querySelector(`[data-st-b-eye="${k}"]`)?.value || "").trim(),
         title: (body.querySelector(`[data-st-b-title="${k}"]`)?.value || "").trim(),
@@ -3786,7 +3787,7 @@ function applyCurrentStudioTabToStateOnly() {
       if (val) cms.sectionTitles[inp.dataset.stSec] = val;
     });
   } else if (activeStudioTab === "nav" && $("stWSearch")) {
-    const tabKeys = ["today", "guides", "fitness", "nutrition", "home", "journal"];
+    const tabKeys = ["today", "guides", "fitness", "nutrition", "home", "journal", "sanctuary"];
     let anyVis = false;
     tabKeys.forEach((k) => {
       const vis = Boolean(body.querySelector(`[data-st-t-vis="${k}"]`)?.checked);
@@ -4013,7 +4014,7 @@ function renderSiteStudioTab(tab) {
   }
 
   if (tab === "banners") {
-    const keys = ["today", "guides", "fitness", "nutrition", "home", "journal"];
+    const keys = ["today", "guides", "fitness", "nutrition", "home", "journal", "sanctuary"];
     const secLabels = {
       todayPhases: "כותרת מדור: זרימת היום (היום שלי)",
       nutritionRecipes: "כותרת מדור: מתכונים (תזונה)",
@@ -4080,7 +4081,7 @@ function renderSiteStudioTab(tab) {
   }
 
   if (tab === "nav") {
-    const tabKeys = ["today", "guides", "fitness", "nutrition", "home", "journal"];
+    const tabKeys = ["today", "guides", "fitness", "nutrition", "home", "journal", "sanctuary"];
     const w = cms.widgets || {};
     body.innerHTML = `
       <div class="studio-card">
@@ -5333,6 +5334,7 @@ function switchTab(tab, { preserveScroll = false, fromBack = false, skipHistory 
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   refreshAllHorizontalScrollers();
+  if (tab === "sanctuary" && window.__welldoneHub) { try { window.__welldoneHub.refresh(); } catch {} }
   setTimeout(updateScrollDockFn, 120);
 }
 
@@ -7230,6 +7232,34 @@ function boot() {
   navTabStack = startTab === "today" ? ["today"] : ["today", startTab];
   initAppBackNavigation();
   switchTab(startTab, { preserveScroll: true, skipHistory: true });
+  try {
+    window.__welldoneHub = initWelldoneHub($("welldoneHubRoot"), {
+      getWater: () => Number(state.ui?.waterCups || 0),
+      getWaterGoal: () => Number(state.data?.meta?.waterGoalCups || 10),
+      onAddWater: () => {
+        state.ui.waterCups = (Number(state.ui?.waterCups || 0)) + 1;
+        state.ui.waterDate = todayIso();
+        saveUi();
+        renderWaterWidget();
+        showToast("💧 נוספה כוס מים (250 מ״ל)");
+      },
+      onLogPain: (entry) => {
+        if (!Array.isArray(state.data.painLogs)) state.data.painLogs = [];
+        state.data.painLogs.unshift({
+          id: uid("p"),
+          date: entry.date || todayIso(),
+          area: entry.zone,
+          level: Number(entry.level) || 5,
+          notes: entry.note || "נרשם ממפת הכאב 3D"
+        });
+        saveData("", { allowGuestLocal: true });
+        renderJournalAndHealth();
+      },
+      onToast: (msg) => showToast(msg)
+    });
+  } catch (err) {
+    console.warn("WellDone 3D Hub init warning:", err);
+  }
   state.fb.readyPromise = initFirebaseCloud();
 
   // הצגת הודעת זכויות היוצרים בכניסה ראשונה בלבד (לא קופצת לאדמין ונשלטת מה-CMS)

@@ -39,7 +39,8 @@ export const DEFAULT_LIFE_DATA = {
       "fitness": { "icon": "🏋️", "label": "כושר ותנועה", "mobileLabel": "כושר", "visible": true },
       "nutrition": { "icon": "🥗", "label": "תזונה ומתכונים", "mobileLabel": "תזונה", "visible": true },
       "home": { "icon": "🏡", "label": "בית, רכב וטכנולוגיה", "mobileLabel": "בית/רכב", "visible": true },
-      "journal": { "icon": "📓", "label": "יומן ובריאות", "mobileLabel": "יומן", "visible": true }
+      "journal": { "icon": "📓", "label": "יומן ובריאות", "mobileLabel": "יומן", "visible": true },
+      "sanctuary": { "icon": "🧘", "label": "סטודיו 3D", "mobileLabel": "3D", "visible": true }
     },
     "bannersText": {
       "today": { "eyebrow": "", "title": "", "desc": "" },
