@@ -1198,20 +1198,33 @@ function applyCmsToDom() {
   let visibleTabCount = 0;
   tabKeys.forEach((k) => { if (cms.tabs?.[k]?.visible !== false) visibleTabCount++; });
 
+  const DEFAULT_TAB_META = {
+    today: { icon: "🌿", label: "היום שלי", mobileLabel: "היום" },
+    guides: { icon: "📚", label: "מדריך והרגלים", mobileLabel: "מדריך" },
+    fitness: { icon: "🏋️", label: "כושר ותנועה", mobileLabel: "כושר" },
+    nutrition: { icon: "🥗", label: "תזונה ומתכונים", mobileLabel: "תזונה" },
+    home: { icon: "🏡", label: "בית, רכב וטכנולוגיה", mobileLabel: "בית/רכב" },
+    lab3d: { icon: "🧊", label: "הדמיות 3D", mobileLabel: "3D" },
+    journal: { icon: "📓", label: "יומן ובריאות", mobileLabel: "יומן" }
+  };
   tabKeys.forEach((k) => {
+    const fb = DEFAULT_TAB_META[k] || {};
     const cfg = cms.tabs?.[k] || {};
     const isVisible = visibleTabCount === 0 ? k === "today" : cfg.visible !== false;
+    const icon = cfg.icon || fb.icon || "";
+    const label = cfg.label || fb.label || k;
+    const mLabel = cfg.mobileLabel || fb.mobileLabel || label;
     const dBtn = document.querySelector(`.desktop-tabs [data-tab="${k}"]`);
     if (dBtn) {
       dBtn.hidden = !isVisible;
-      dBtn.textContent = `${cfg.icon || ""} ${cfg.label || k}`.trim();
+      dBtn.textContent = `${icon} ${label}`.trim();
     }
     const mBtn = document.querySelector(`.mobile-nav [data-tab="${k}"]`);
     if (mBtn) {
       mBtn.hidden = !isVisible;
       const spans = mBtn.querySelectorAll("span");
-      if (spans[0]) spans[0].textContent = cfg.icon || "";
-      if (spans[1]) spans[1].textContent = cfg.mobileLabel || cfg.label || k;
+      if (spans[0]) spans[0].textContent = icon;
+      if (spans[1]) spans[1].textContent = mLabel;
     }
   });
   if (cms.tabs?.[state.activeTab]?.visible === false) {
@@ -5457,7 +5470,7 @@ function switchTab(tab, { preserveScroll = false, fromBack = false, skipHistory 
   saveUi();
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
   $(`view-${tab}`)?.classList.add("active");
-  if (tab === "lab3d" && typeof window.renderLab3D === "function") window.renderLab3D();
+  if (tab === "lab3d" && typeof window.renderLab3D === "function") { window.renderLab3D(); requestAnimationFrame(() => { window.dispatchEvent(new Event("resize")); }); }
   document.querySelectorAll("[data-tab]").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tab);
   });

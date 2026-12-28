@@ -155,8 +155,22 @@
     ctx.fillStyle = isDark ? "rgba(19,26,24,0.84)" : "rgba(255,255,255,0.9)";
     ctx.strokeStyle = isDark ? "rgba(176,206,183,0.35)" : "rgba(26,95,86,0.28)";
     ctx.lineWidth = 1;
+    const rx = pr.x - w / 2, ry = pr.y - 10, rw = w, rh = 20, rr = 10;
     ctx.beginPath();
-    ctx.roundRect(pr.x - w / 2, pr.y - 10, w, 20, 10);
+    if (typeof ctx.roundRect === "function") {
+      ctx.roundRect(rx, ry, rw, rh, rr);
+    } else {
+      ctx.moveTo(rx + rr, ry);
+      ctx.lineTo(rx + rw - rr, ry);
+      ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + rr);
+      ctx.lineTo(rx + rw, ry + rh - rr);
+      ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - rr, ry + rh);
+      ctx.lineTo(rx + rr, ry + rh);
+      ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - rr);
+      ctx.lineTo(rx, ry + rr);
+      ctx.quadraticCurveTo(rx, ry, rx + rr, ry);
+      ctx.closePath();
+    }
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = isDark ? "#e6f2ec" : "#15413b";
@@ -697,9 +711,11 @@
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
+      const cw = rect.width || container.clientWidth || 640;
+      const ch = rect.height || 360;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(300, Math.round(rect.width * dpr));
-      canvas.height = Math.max(240, Math.round(rect.height * dpr));
+      canvas.width = Math.max(300, Math.round(cw * dpr));
+      canvas.height = Math.max(240, Math.round(ch * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
@@ -762,8 +778,9 @@
         // Keep eye viewer mostly frontal for clarity
       }
 
-      const w = canvas.getBoundingClientRect().width;
-      const h = canvas.getBoundingClientRect().height;
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width || container.clientWidth || 640;
+      const h = rect.height || 360;
       const isDark = document.documentElement.getAttribute("data-theme") === "dark";
 
       ctx.clearRect(0, 0, w, h);
@@ -1139,6 +1156,12 @@
   }
 
   window.renderLab3D = renderLab3D;
+  document.addEventListener("DOMContentLoaded", () => {
+    const v = document.getElementById("view-lab3d");
+    if (v && v.classList.contains("active") && !v.innerHTML.trim()) {
+      renderLab3D();
+    }
+  });
   window.openLab3DModel = function (modelId) {
     if (MODELS.some((m) => m.id === modelId)) {
       activeCat = "הכל";

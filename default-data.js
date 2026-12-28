@@ -39,6 +39,12 @@ export const DEFAULT_LIFE_DATA = {
       "fitness": { "icon": "🏋️", "label": "כושר ותנועה", "mobileLabel": "כושר", "visible": true },
       "nutrition": { "icon": "🥗", "label": "תזונה ומתכונים", "mobileLabel": "תזונה", "visible": true },
       "home": { "icon": "🏡", "label": "בית, רכב וטכנולוגיה", "mobileLabel": "בית/רכב", "visible": true },
+      "lab3d": { "icon": "🧊", "label": "הדמיות 3D", "mobileLabel": "3D", "visible": true },
+      "lab3d": {
+        "eyebrow": "WellDone 3D & Evidence Lab",
+        "title": "מעבדת הדמיות 3D, סרטונים ומדע מעודכן",
+        "desc": "מודלים תלת-ממדיים אינטראקטיביים (סיבוב 360°), סרטוני הדרכה שמופעלים ישירות באתר, טיימרים מבוססי מחקר וכלים לאיזון יומי."
+      },
       "journal": { "icon": "📓", "label": "יומן ובריאות", "mobileLabel": "יומן", "visible": true }
     },
     "bannersText": {
