@@ -2139,3 +2139,28 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
     aspect-ratio: 4 / 3;
   }
 }
+
+/* lab3d-clean-unobstructed-stage */
+.lab3d-caption-strip {
+  padding: 8px 14px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-main, #e7f3ec);
+  background: rgba(14, 24, 21, 0.96);
+  border-top: 1px solid rgba(176, 206, 183, 0.14);
+  text-align: center;
+  line-height: 1.35;
+}
+[data-theme="light"] .lab3d-caption-strip {
+  background: rgba(235, 244, 239, 0.95);
+  color: #163029;
+}
+.lab3d-hud-top {
+  position: static !important;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 12px 0;
+  pointer-events: auto;
+}
