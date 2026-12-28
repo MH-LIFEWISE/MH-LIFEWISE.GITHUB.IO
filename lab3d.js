@@ -203,6 +203,8 @@
     {
       id: "neck-mobility",
       img: "./assets/3d/neck-mobility.webp",
+      video: "./assets/3d/video/neck-mobility.mp4",
+      videoCaption: "מוביליות צוואר — Chin Tuck, הנהון עדין וחזרה לנייטרלי",
       category: "תנועה וכושר",
       icon: "🧘",
       title: "סיבובי צוואר וכתפיים — מוביליות בטוחה",
@@ -224,6 +226,8 @@
     {
       id: "uv-skin",
       img: "./assets/3d/uv-skin.webp",
+      video: "./assets/3d/video/uv-skin.mp4",
+      videoCaption: "הגנת UV — הקרניים נחסמות בשכבת ההגנה ולא חודרות לעור",
       category: "מוח ורוגע",
       icon: "☀️",
       title: "הזהב של 15 הדקות — חשיפה חכמה ושכבות הגנה",
