@@ -1556,7 +1556,7 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
 
 
 /* =====================================================================
-   WellDone 3D & Evidence Lab + Universal Inline Videos
+   WellDone 3D & Evidence Lab (Studio 3D Edition) + Universal Inline Videos
    ===================================================================== */
 .guide-inline-videos {
   display: grid;
@@ -1581,30 +1581,31 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
 .lab3d-launch-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 12px;
+  gap: 6px;
+  padding: 6px 14px;
   border-radius: 999px;
-  border: 1px solid rgba(47, 156, 136, 0.35);
-  background: rgba(47, 156, 136, 0.12);
-  color: var(--primary-dark, #165e53);
-  font-size: 0.8rem;
+  border: 1px solid rgba(78, 210, 176, 0.4);
+  background: rgba(47, 156, 136, 0.16);
+  color: #a9ead4;
+  font-size: 0.82rem;
   font-weight: 700;
   cursor: pointer;
-  transition: transform 0.15s ease, background 0.15s ease;
+  font-family: inherit;
+  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 .lab3d-launch-chip:hover {
-  background: rgba(47, 156, 136, 0.22);
+  background: rgba(47, 156, 136, 0.28);
+  box-shadow: 0 4px 14px rgba(47, 156, 136, 0.22);
   transform: translateY(-1px);
 }
-[data-theme="dark"] .lab3d-launch-chip {
-  color: #a9ead4;
-  border-color: rgba(169, 234, 212, 0.32);
-  background: rgba(47, 156, 136, 0.2);
+[data-theme="light"] .lab3d-launch-chip {
+  color: #165e53;
+  background: rgba(47, 156, 136, 0.12);
 }
 
 .lab3d-selector-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(245px, 1fr));
   gap: 10px;
   margin: 12px 0 16px;
 }
@@ -1613,27 +1614,36 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
   align-items: center;
   gap: 10px;
   text-align: right;
-  padding: 10px 12px;
+  padding: 7px 10px;
   border-radius: 14px;
-  border: 1px solid var(--border, rgba(20, 60, 54, 0.14));
-  background: var(--surface, #ffffff);
+  border: 1px solid rgba(155, 229, 205, 0.16);
+  background: rgba(18, 29, 26, 0.72);
   color: var(--text);
   cursor: pointer;
   font-family: inherit;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease, background 0.18s ease;
+}
+[data-theme="light"] .lab3d-pick-card {
+  background: var(--surface, #ffffff);
+  border-color: rgba(20, 60, 54, 0.14);
 }
 .lab3d-pick-card:hover {
-  border-color: #2f9c88;
+  border-color: rgba(78, 210, 176, 0.55);
   transform: translateY(-1px);
 }
 .lab3d-pick-card.is-selected {
-  border-color: #2f9c88;
-  box-shadow: 0 0 0 2px rgba(47, 156, 136, 0.22);
-  background: rgba(47, 156, 136, 0.08);
+  border-color: #4ed2b0;
+  box-shadow: 0 0 0 2px rgba(78, 210, 176, 0.26);
+  background: rgba(47, 156, 136, 0.16);
 }
-.lab3d-pick-icon {
-  font-size: 1.55rem;
+.lab3d-pick-thumb {
+  width: 68px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 9px;
   flex-shrink: 0;
+  background: #121d1a;
+  border: 1px solid rgba(155, 229, 205, 0.18);
 }
 .lab3d-pick-body {
   display: flex;
@@ -1642,93 +1652,224 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
   min-width: 0;
 }
 .lab3d-pick-body strong {
-  font-size: 0.85rem;
+  font-size: 0.83rem;
   line-height: 1.25;
 }
 .lab3d-pick-body small {
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   color: var(--text-muted);
 }
 
+.lab3d-collapsed-bar {
+  display: flex;
+  justify-content: flex-start;
+  margin: 6px 0 18px;
+}
+.lab3d-expand-btn {
+  padding: 9px 18px;
+  font-size: 0.88rem;
+}
+.lab3d-main-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.lab3d-collapse-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .lab3d-main-card {
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
-.lab3d-stage-wrap {
+.lab3d-studio-frame {
   position: relative;
-  border-radius: 16px;
+  border-radius: 18px;
   overflow: hidden;
-  border: 1px solid rgba(47, 156, 136, 0.22);
-  margin: 8px 0 12px;
-  touch-action: none;
+  border: 1px solid rgba(155, 229, 205, 0.2);
+  background: #121d1a;
+  margin: 8px 0 14px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.38);
 }
-.lab3d-canvas {
-  display: block;
+.lab3d-studio-tilt {
+  position: relative;
   width: 100%;
-  height: 360px;
-  cursor: grab;
+  aspect-ratio: 16 / 9;
+  max-height: 490px;
+  overflow: hidden;
+  transform-style: preserve-3d;
+  transition: transform 0.18s ease-out;
+  background: #121d1a;
 }
-.lab3d-canvas:active {
-  cursor: grabbing;
+.lab3d-studio-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.24s ease-out;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.lab3d-studio-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: background 0.12s ease-out;
 }
 .lab3d-hud-top {
   position: absolute;
-  top: 10px;
-  right: 10px;
-  left: 10px;
+  top: 12px;
+  right: 12px;
+  left: 12px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   pointer-events: none;
   gap: 8px;
 }
-.lab3d-drag-hint {
+.lab3d-badge-glass {
   font-size: 0.74rem;
-  font-weight: 700;
-  padding: 4px 10px;
+  font-weight: 800;
+  padding: 4px 11px;
   border-radius: 999px;
-  background: rgba(15, 25, 22, 0.65);
-  color: #e8f8f2;
-  backdrop-filter: blur(6px);
+  background: rgba(15, 28, 25, 0.74);
+  color: #a9ead4;
+  border: 1px solid rgba(169, 234, 212, 0.28);
+  backdrop-filter: blur(8px);
 }
+.lab3d-drag-hint {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(12, 20, 18, 0.68);
+  color: #e6f6f0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+}
+
+.lab3d-pins-layer {
+  position: absolute;
+  inset: 0;
+}
+.lab3d-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid rgba(169, 234, 212, 0.9);
+  background: rgba(18, 34, 30, 0.72);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  box-shadow: 0 0 0 6px rgba(78, 210, 176, 0.22);
+  animation: lab3dPulse 2.4s ease-in-out infinite;
+  transition: transform 0.15s ease;
+}
+.lab3d-pin:hover {
+  transform: translate(-50%, -50%) scale(1.18);
+}
+.lab3d-pin-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #63e0be;
+}
+@keyframes lab3dPulse {
+  0%, 100% { box-shadow: 0 0 0 4px rgba(78, 210, 176, 0.24); }
+  50% { box-shadow: 0 0 0 11px rgba(78, 210, 176, 0.04); }
+}
+
+.lab3d-pin-tooltip {
+  position: absolute;
+  bottom: 14px;
+  right: 14px;
+  max-width: min(340px, calc(100% - 28px));
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(12, 22, 20, 0.88);
+  border: 1px solid rgba(126, 224, 194, 0.35);
+  color: #edf9f4;
+  backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
+  z-index: 5;
+}
+.lab3d-pin-tooltip strong {
+  font-size: 0.88rem;
+  color: #82e8ca;
+}
+.lab3d-pin-tooltip span {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: #dcebe5;
+}
+
+.lab3d-breath-overlay {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(12, 22, 20, 0.78);
+  border: 1px solid rgba(126, 224, 194, 0.3);
+  backdrop-filter: blur(8px);
+  color: #e8faf4;
+  font-size: 0.82rem;
+  font-weight: 800;
+  pointer-events: none;
+}
+.lab3d-breath-ring {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 3px solid #63e0be;
+  transition: transform 0.2s linear;
+}
+
 .lab3d-controls-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 8px 10px;
-  background: var(--surface-alt, rgba(26, 95, 86, 0.06));
-  border-top: 1px solid rgba(47, 156, 136, 0.16);
+  padding: 9px 12px;
+  background: rgba(16, 26, 23, 0.96);
+  border-top: 1px solid rgba(155, 229, 205, 0.14);
 }
-.lab3d-mode-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-right: auto;
-}
-.lab3d-mode-pills .is-active {
-  outline: 2px solid rgba(47, 156, 136, 0.45);
+[data-theme="light"] .lab3d-controls-bar {
+  background: rgba(242, 248, 245, 0.96);
 }
 
 .lab3d-timer-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 10px 14px;
+  gap: 12px;
+  padding: 12px 16px;
   border-radius: 14px;
-  margin-bottom: 12px;
-  background: rgba(47, 156, 136, 0.09);
-  border: 1px solid rgba(47, 156, 136, 0.24);
+  margin-bottom: 14px;
+  background: rgba(47, 156, 136, 0.12);
+  border: 1px solid rgba(78, 210, 176, 0.26);
 }
 .lab3d-timer-display {
-  font-size: 1.5rem;
+  font-size: 1.55rem;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
-  color: #165e53;
-  min-width: 72px;
+  color: #7ee8ca;
+  min-width: 78px;
 }
-[data-theme="dark"] .lab3d-timer-display {
-  color: #9be5cd;
+[data-theme="light"] .lab3d-timer-display {
+  color: #165e53;
 }
 
 .lab3d-info-grid {
@@ -1739,35 +1880,30 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
 }
 .lab3d-steps-box,
 .lab3d-science-box {
-  padding: 12px 14px;
+  padding: 13px 15px;
   border-radius: 14px;
-  background: var(--surface-alt, rgba(26, 95, 86, 0.04));
-  border: 1px solid var(--border, rgba(20, 60, 54, 0.1));
+  background: rgba(47, 156, 136, 0.06);
+  border: 1px solid rgba(155, 229, 205, 0.14);
 }
 .lab3d-steps-box h4,
 .lab3d-science-box h4,
 .lab3d-video-section h4 {
   margin: 0 0 8px;
-  font-size: 0.94rem;
+  font-size: 0.95rem;
 }
 .lab3d-science-box p {
   margin: 0;
-  font-size: 0.86rem;
-  line-height: 1.62;
+  font-size: 0.87rem;
+  line-height: 1.65;
   color: var(--text);
 }
-.lab3d-extra-box {
-  margin-top: 12px;
-}
-.lab3d-video-section {
-  margin-top: 14px;
-}
+.lab3d-extra-box { margin-top: 12px; }
+.lab3d-video-section { margin-top: 14px; }
 .lab3d-videos-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 12px;
 }
-
 .lab3d-tools-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
@@ -1777,14 +1913,14 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
 .lab3d-tool-card {
   padding: 14px 16px;
   border-radius: 16px;
-  background: var(--surface, #ffffff);
-  border: 1px solid var(--border, rgba(20, 60, 54, 0.12));
+  background: var(--surface, rgba(20, 31, 28, 0.85));
+  border: 1px solid rgba(155, 229, 205, 0.14);
   margin-bottom: 12px;
 }
 .lab3d-game-q {
   padding: 10px 14px;
   border-radius: 12px;
-  background: rgba(47, 156, 136, 0.11);
+  background: rgba(47, 156, 136, 0.14);
   font-weight: 800;
   font-size: 1rem;
   margin-bottom: 10px;
@@ -1824,11 +1960,9 @@ body.edit-mode:not(:has(.modal-backdrop.open)) #toastContainer { bottom: 95px; }
   gap: 12px;
   margin-bottom: 24px;
 }
-.lab3d-lib-card {
-  padding: 12px;
-}
+.lab3d-lib-card { padding: 12px; }
 
 @media (max-width: 640px) {
-  .lab3d-canvas { height: 290px; }
-  .lab3d-mode-pills { margin-right: 0; }
+  .lab3d-studio-tilt { max-height: 290px; }
+  .lab3d-pick-thumb { width: 56px; height: 38px; }
 }
