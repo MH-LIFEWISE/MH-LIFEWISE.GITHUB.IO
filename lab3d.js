@@ -261,8 +261,9 @@
           </div>
           <div class="lab3d-caption-strip" data-cmp-caption>גררו את הקו להשוואה: מימין ${esc(model.compare.goodLabel)} • משמאל ${esc(model.compare.badLabel)}</div>
           <div class="lab3d-controls-bar">
-            <button type="button" class="btn btn-xs btn-primary" data-cmp-set="0">✅ ${esc(model.compare.goodLabel)}</button>
-            <button type="button" class="btn btn-xs btn-soft" data-cmp-set="50">↔ השוואה 50/50</button>
+            <button type="button" class="btn btn-xs btn-primary" data-cmp-auto>⏸ השהה סריקה</button>
+            <button type="button" class="btn btn-xs btn-soft" data-cmp-set="0">✅ ${esc(model.compare.goodLabel)}</button>
+            <button type="button" class="btn btn-xs" data-cmp-set="50">↔ 50/50</button>
             <button type="button" class="btn btn-xs btn-danger" data-cmp-set="100">⚠️ ${esc(model.compare.badLabel)}</button>
           </div>
         </div>`;
@@ -291,10 +292,35 @@
       const onUp = () => { dragging = false; };
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
+      let autoSweep = true;
+      let sweepT = 0;
+      let sweepRaf = null;
+      const autoBtn = container.querySelector("[data-cmp-auto]");
+      const sweepLoop = () => {
+        if (!document.body.contains(stage)) return;
+        if (autoSweep && !dragging) {
+          sweepT += 0.016;
+          setSplit(50 + Math.sin(sweepT) * 42);
+        }
+        sweepRaf = requestAnimationFrame(sweepLoop);
+      };
+      sweepRaf = requestAnimationFrame(sweepLoop);
+      if (autoBtn) {
+        autoBtn.onclick = () => {
+          autoSweep = !autoSweep;
+          autoBtn.textContent = autoSweep ? "⏸ השהה סריקה" : "▶ הפעל סריקה";
+        };
+      }
+      stage.addEventListener("pointerdown", () => { autoSweep = false; if (autoBtn) autoBtn.textContent = "▶ הפעל סריקה"; });
       container.querySelectorAll("[data-cmp-set]").forEach((b) => {
-        b.onclick = () => setSplit(Number(b.getAttribute("data-cmp-set")));
+        b.onclick = () => {
+          autoSweep = false;
+          if (autoBtn) autoBtn.textContent = "▶ הפעל סריקה";
+          setSplit(Number(b.getAttribute("data-cmp-set")));
+        };
       });
       activeCleanups.set(container, () => {
+        if (sweepRaf) cancelAnimationFrame(sweepRaf);
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
       });
@@ -304,7 +330,7 @@
     // MODE 2: Clean Photorealistic Studio 3D Viewer (Zero Overlays, Zero Ghosting!)
     const hasFrames = Array.isArray(model.frames) && model.frames.length > 1;
     let curIdx = 0;
-    let playing = false; // Crisp clean default — user can toggle auto-cycle or tap pose pills
+    let playing = true; // Auto-plays smooth photorealistic motion immediately
     let timerId = null;
     let zoom = 1;
     let showPins = false; // Strictly OFF by default so nothing covers the image!
@@ -313,7 +339,7 @@
     container.innerHTML = `
       <div class="lab3d-studio-frame" data-studio-frame>
         <div class="lab3d-studio-tilt" data-studio-tilt>
-          <img class="lab3d-studio-img" data-main-img src="${esc(hasFrames ? model.frames[0].src : model.img)}" alt="${esc(model.title)}" draggable="false">
+          <img class="lab3d-studio-img is-motion-playing motion-${esc(model.id)}" data-main-img src="${esc(hasFrames ? model.frames[0].src : model.img)}" alt="${esc(model.title)}" draggable="false">
           <div class="lab3d-pins-layer" data-pins-layer hidden>
             ${(model.hotspots || []).map((h, i) => `
               <button type="button" class="lab3d-pin" style="left:${h.x}%;top:${h.y}%;" data-pin="${i}" aria-label="${esc(h.title)}">
@@ -324,11 +350,10 @@
         </div>
         <div class="lab3d-caption-strip" data-pose-caption>${esc(hasFrames ? model.frames[0].label : model.badge)}</div>
         <div class="lab3d-controls-bar">
-          ${hasFrames ? `
-            <div class="lab3d-mode-tabs">
-              <button type="button" class="btn btn-xs btn-primary" data-kf-toggle>▶ החלפה אוטומטית</button>
-              ${model.frames.map((fr, idx) => `<button type="button" class="btn btn-xs ${idx === 0 ? "btn-soft" : ""}" data-kf-jump="${idx}">${esc(fr.label.split("—")[0].trim())}</button>`).join("")}
-            </div>` : ""}
+          <div class="lab3d-mode-tabs">
+            <button type="button" class="btn btn-xs btn-primary" data-kf-toggle>⏸ השהה תנועה</button>
+            ${hasFrames ? model.frames.map((fr, idx) => `<button type="button" class="btn btn-xs ${idx === 0 ? "btn-soft" : ""}" data-kf-jump="${idx}">${esc(fr.label.split("—")[0].trim())}</button>`).join("") : ""}
+          </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <button type="button" class="btn btn-xs" data-pins-toggle>📍 הצג נקודות</button>
             <button type="button" class="btn btn-xs" data-zoom-in>+</button>
@@ -367,18 +392,25 @@
       }, model.frameMs || 2200);
     };
 
-    if (hasFrames) {
-      const tBtn = container.querySelector("[data-kf-toggle]");
+    const tBtn = container.querySelector("[data-kf-toggle]");
+    const syncMotionClass = () => {
+      imgEl.classList.toggle("is-motion-playing", playing);
+      if (tBtn) tBtn.textContent = playing ? "⏸ השהה תנועה" : "▶ הפעל תנועה";
+    };
+    if (tBtn) {
       tBtn.onclick = () => {
         playing = !playing;
-        tBtn.textContent = playing ? "⏸ השהה" : "▶ החלפה אוטומטית";
-        if (playing) startLoop(); else stopLoop();
+        syncMotionClass();
+        if (hasFrames) { if (playing) startLoop(); else stopLoop(); }
       };
+    }
+    if (hasFrames) {
+      startLoop();
       container.querySelectorAll("[data-kf-jump]").forEach((b) => {
         b.onclick = () => {
           playing = false;
           stopLoop();
-          tBtn.textContent = "▶ החלפה אוטומטית";
+          syncMotionClass();
           showFrame(Number(b.getAttribute("data-kf-jump")));
         };
       });
