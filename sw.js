@@ -1,5 +1,5 @@
-// MH-LIFEWISE Service Worker v7 — Full CMS, Ad-Free Video Shield, Instant Update & Auth-Safe
-const CACHE_NAME = 'MH-LIFE-OS-v7-eye-wall';
+// MH-LIFEWISE Service Worker v5.3 — Full CMS, Ad-Free Video Shield, Instant Update & Auth-Safe
+const CACHE_NAME = 'MH-LIFE-OS-v6.5-eye-wall';
 
 const AD_BLOCK_HOSTS = [
   'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
@@ -25,6 +25,7 @@ const CORE_ASSETS = [
   './assets/3d/cat-cow.webp',
   './assets/3d/ergo-posture.webp',
   './assets/3d/eye-relax.webp',
+  './assets/3d/eye-relax-poster.webp',
   './assets/3d/squat-biomech.webp',
   './assets/3d/breath-sleep.webp',
   './assets/3d/neck-mobility.webp',
